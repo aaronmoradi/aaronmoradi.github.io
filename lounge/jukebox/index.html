@@ -797,7 +797,8 @@ requestAnimationFrame(loop);
 // Spotify (Authorization Code + PKCE, no server-side secret needed)
 // =====================================================================
 const SCOPES = 'user-read-currently-playing user-read-playback-state';
-const redirectUri = () => location.origin + location.pathname;
+// must match a Redirect URI in the Spotify app exactly; drop index.html so one URI covers both spellings
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const clientId = () => store.get('sp_client', '').trim();
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
