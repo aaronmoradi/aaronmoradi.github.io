@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualizer</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=2">
+<style>
+  :root { --text:#f1e9f6; --muted:#b4a6bf; --panel:rgba(20,12,26,.88); --accent:#c86bff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#000; color:var(--text);
+    font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  canvas { position:fixed; inset:0; display:block; width:100%; height:100%; }
+  body.idle { cursor:none; }
+
+  #np { position:fixed; left:28px; bottom:28px; display:flex; gap:14px; align-items:center;
+    opacity:0; transition:opacity .8s; pointer-events:none; text-shadow:0 2px 12px rgba(0,0,0,.6); }
+  #np.on { opacity:.8; }
+  #np img { width:84px; height:84px; border-radius:6px; object-fit:cover; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  #np-title { font-weight:700; font-size:18px; }
+  #np-artist, #np-album { font-weight:600; font-size:16px; color:var(--muted); }
+
+  #scene-name { position:fixed; right:28px; bottom:28px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+    font-size:13px; opacity:0; transition:opacity .6s; pointer-events:none; text-shadow:0 2px 12px rgba(0,0,0,.7); }
+  #scene-name.on { opacity:.75; }
+
+  .ui { transition:opacity .4s; }
+  body.idle .ui { opacity:0; pointer-events:none; }
+
+  #controls { position:fixed; top:16px; right:16px; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  button { background:rgba(255,255,255,.1); color:var(--text); border:1px solid rgba(255,255,255,.15);
+    border-radius:8px; padding:7px 12px; font:inherit; font-weight:600; cursor:pointer; backdrop-filter:blur(8px); }
+  button:hover { background:rgba(255,255,255,.18); }
+  button.primary { background:var(--accent); color:#1a0b22; border-color:transparent; }
+
+  #intro { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; }
+  #intro[hidden] { display:none; }
+  .card { background:var(--panel); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:20px 22px;
+    max-width:440px; backdrop-filter:blur(12px); }
+  .card h1 { font-size:20px; margin:0 0 8px; }
+  .card p, .card li { color:var(--muted); margin:0 0 10px; }
+  .card ol { padding-left:20px; margin:0 0 14px; }
+
+  #panel { position:fixed; top:60px; right:16px; width:min(380px, calc(100vw - 32px)); max-height:calc(100vh - 80px); overflow:auto; }
+  #panel[hidden] { display:none; }
+  #panel label { display:block; font-size:12px; color:var(--muted); margin:12px 0 4px; }
+  #panel label.inline { display:flex; gap:8px; align-items:center; color:var(--text); font-size:13px; }
+  #panel input[type=text] { width:100%; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,.15);
+    background:rgba(0,0,0,.3); color:var(--text); font:13px ui-monospace, Menlo, monospace; }
+  #panel input[type=range] { width:100%; }
+  code { font:12px ui-monospace, Menlo, monospace; background:rgba(0,0,0,.35); padding:2px 6px; border-radius:5px; user-select:all; }
+  #sp-status { margin-top:10px; font-size:13px; color:var(--muted); }
+  #scene-buttons { display:flex; flex-wrap:wrap; gap:6px; }
+  #scene-buttons button { padding:5px 9px; font-size:12px; }
+  #scene-buttons button.cur { background:var(--accent); color:#1a0b22; }
+  .keys { font-size:12px; color:var(--muted); margin:12px 0 0; }
+  .keys b { color:var(--text); }
+
+  #toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:var(--panel); padding:10px 16px;
+    border-radius:10px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:calc(100vw - 32px); }
+  #toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="np">
+  <img id="np-art" alt="">
+  <div><div id="np-title"></div><div id="np-artist"></div><div id="np-album"></div></div>
+</div>
+<div id="scene-name"></div>
+
+<div id="controls" class="ui">
+  <button onclick="location.href='/lounge/'" title="Back to the Lounge">← Lounge</button>
+  <button id="btn-audio">Start audio</button>
+  <button id="btn-spotify">Connect Spotify</button>
+  <button id="btn-full">Fullscreen</button>
+  <button id="btn-settings">Settings</button>
+</div>
+
+<div id="intro" class="ui">
+  <div class="card">
+    <h1>Let the visualizer hear your music</h1>
+    <ol>
+      <li>Play a song in the Spotify app.</li>
+      <li>Click <b>Start</b> below.</li>
+      <li>Choose <b>Entire Screen</b> and turn on <b>Share system audio</b>.</li>
+    </ol>
+    <button class="primary" id="btn-start">Start</button>
+  </div>
+</div>
+
+<div id="panel" class="card ui" hidden>
+  <b>Settings</b>
+  <label>Scene</label>
+  <div id="scene-buttons"></div>
+  <label class="inline"><input type="checkbox" id="auto"> Change scene automatically (every ~30s and on new songs)</label>
+  <label for="sens">Sensitivity</label>
+  <input type="range" id="sens" min="0.5" max="2" step="0.05" value="1">
+  <label for="trails">Trails</label>
+  <input type="range" id="trails" min="0" max="1.5" step="0.05" value="1">
+  <label for="client-id">Spotify Client ID</label>
+  <input type="text" id="client-id" placeholder="paste from developer.spotify.com" autocomplete="off" spellcheck="false">
+  <label>Redirect URI to add in your Spotify app</label>
+  <code id="redirect"></code>
+  <div id="sp-status"></div>
+  <p style="margin:10px 0 0"><button id="btn-disconnect">Disconnect Spotify</button></p>
+  <p class="keys"><b>Space</b> next scene · <b>Backspace</b> previous · <b>1–6</b> pick scene · <b>A</b> auto-change ·
+    <b>F</b> fullscreen · <b>H</b> hide song card · <b>S</b> settings</p>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------- storage (safe) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+
+let toastTimer;
+function toast(msg, ms = 4500) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+// =====================================================================
+// Shaders
+// =====================================================================
+const COMMON = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime, uTravel, uBass, uMid, uHigh, uBeat, uEnergy;
+uniform vec3 uC1, uC2, uC3;
+uniform float uSpec[32];
+out vec4 o;
+#define PI 3.14159265
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+vec3 pal(float t){ t = fract(t); return t < 1./3. ? mix(uC1, uC2, t*3.) : t < 2./3. ? mix(uC2, uC3, t*3.-1.) : mix(uC3, uC1, t*3.-2.); }
+float spec(float x){ x = clamp(x, 0., 1.)*31.; int i = int(x); return mix(uSpec[i], uSpec[min(i+1, 31)], fract(x)); }
+vec2 centered(){ return (gl_FragCoord.xy - .5*uRes)/uRes.y; }
+`;
+
+const SCENES = [
+{ name: 'Neon Vortex', feedback: 0.55, fs: `
+void main(){
+  vec2 uv = centered();
+  uv *= 1. - uBeat*.08;
+  uv = rot(uTime*.05 + uTravel*.05)*uv;
+  float r = length(uv) + 1e-3, a = atan(uv.y, uv.x);
+  float v = 5.*a + 7.*log(r) - uTravel*5.;
+  float f = sin(v);
+  float body = smoothstep(-.2, .9, f);
+  float edge = exp(-abs(f - .92)*18.);
+  float t = a/(2.*PI) + log(r)*.15 + uTime*.02;
+  vec3 col = pal(t)*body*(.3 + .9*uMid);
+  col += mix(pal(t + .33), vec3(1), .55)*edge*(.6 + 1.4*uHigh + uBeat);
+  float g = sin(3.*a - 11.*log(r) + uTravel*3.);
+  col += pal(t + .66)*exp(-abs(g - .97)*40.)*(.3 + 1.2*uBass);
+  col *= smoothstep(0., .1 + .2*uBass, r);
+  col *= 1.25 - .45*r;
+  o = vec4(col, 1);
+}`},
+{ name: 'Block Tunnel', feedback: 0.45, fs: `
+void main(){
+  vec2 uv = centered();
+  uv += .1*vec2(sin(uTime*.4), cos(uTime*.33));
+  uv = rot(uTime*.07 + .3*sin(uTime*.21))*uv;
+  uv *= 1. - uBeat*.05;
+  float r = max(length(uv), 1e-3);
+  float a = atan(uv.y, uv.x)/(2.*PI) + .5;
+  const float N = 22.;
+  float z = .45/r + uTravel*1.4;
+  vec2 cell = vec2(floor(a*N), floor(z*2.));
+  vec2 f = vec2(fract(a*N), fract(z*2.));
+  float h = hash(cell);
+  float lv = spec(fract(h*7.13)*.85);
+  float lit = smoothstep(.2, .95, lv + .3*uBeat*step(.6, hash(cell + 3.1)));
+  vec3 base = h < .45 ? uC1 : (h < .9 ? uC2 : uC3);
+  float bevel = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y));
+  float face = smoothstep(0., .1, bevel);
+  vec3 c = base*mix(.18, 1.3, lit)*mix(.35, 1., face);
+  c += mix(base, vec3(1), .4)*(1. - face)*.7*lit;
+  c *= .8 + .2*sin(a*2.*PI*3. + 1.);
+  c *= smoothstep(.0, .3, r);
+  c += mix(uC3, vec3(1), .3)*exp(-r*9.)*(.4 + 1.6*uBass + uBeat);
+  o = vec4(c, 1);
+}`},
+{ name: 'Ring Tunnel', feedback: 0.8, fs: `
+void main(){
+  vec2 uv = centered();
+  uv += .07*vec2(sin(uTime*.5), cos(uTime*.37));
+  uv = rot(uTime*.1)*uv;
+  float r = length(uv) + 1e-4, a = atan(uv.y, uv.x);
+  float wob = 1. + .22*spec(abs(a)/PI)*(.4 + uBass);
+  float rr = r/wob;
+  float z = 1.1/rr + uTravel*2.;
+  float d = abs(fract(z) - .5);
+  float px = d*rr*rr/1.1;
+  float w = .002 + .004*uHigh + .003*uBeat;
+  float line = w/(px + w*.5);
+  vec3 c = pal(floor(z)*.13 + uTime*.02)*line*line*.7*(.6 + .8*uMid);
+  c *= smoothstep(0., .12, rr);
+  c += mix(pal(.3), vec3(1), .5)*exp(-r*7.)*(.25 + 1.2*uBass + uBeat);
+  o = vec4(c, 1);
+}`},
+{ name: 'Kaleidoscope', feedback: 0.6, fs: `
+void main(){
+  vec2 uv = centered();
+  uv *= 1.25 - .3*uBass - .1*uBeat;
+  float r = length(uv), a = atan(uv.y, uv.x) + uTime*.06;
+  const float seg = 8.;
+  a = mod(a, 2.*PI/seg); a = abs(a - PI/seg);
+  vec2 p = r*vec2(cos(a), sin(a));
+  vec3 c = vec3(0);
+  for (int i = 0; i < 4; i++){
+    float fi = float(i);
+    p = abs(p) - .22 - .06*sin(uTravel*.3 + fi);
+    p = rot(.6 + .25*sin(uTravel*.13) + fi*.3)*p;
+    float d = abs(length(p) - .16 - .1*spec(fi/4.));
+    c += pal(fi*.25 + r - uTime*.04)*.005/(d + .004)*(.5 + uMid);
+    c += mix(pal(fi*.25 + .5), vec3(1), .3)*.0025/(abs(p.y) + .003)*(.3 + uHigh + uBeat)*smoothstep(.7, 0., length(p));
+  }
+  c *= .55*smoothstep(1.9, .3, r);
+  c += pal(.1)*exp(-r*5.)*(uBass + uBeat)*.5;
+  o = vec4(c, 1);
+}`},
+{ name: 'Laser Burst', feedback: 0.82, fs: `
+void main(){
+  vec2 uv = centered();
+  uv *= 1. - uBeat*.06;
+  float r = length(uv) + 1e-3, a = atan(uv.y, uv.x);
+  vec3 c = vec3(0);
+  float lr = log(r)*6. - uTravel*4.;
+  vec2 sc = vec2(floor(a*30./PI), floor(lr));
+  vec2 sf = vec2(fract(a*30./PI), fract(lr));
+  float sh = hash(sc);
+  float star = step(.8, sh)*smoothstep(.2, 0., abs(sf.x - .5))*smoothstep(.5, 0., abs(sf.y - .5));
+  c += mix(pal(sh), vec3(1), .6)*star*r*1.6*(.3 + uHigh);
+  for (int i = 0; i < 3; i++){
+    float fi = float(i);
+    float n = 3. + fi*2.;
+    float sp = (fi - 1.)*.45 + .15;
+    float band = i == 0 ? uBass : (i == 1 ? uMid : uHigh);
+    float b = pow(max(cos(n*(a + uTime*sp + fi*1.7 + uTravel*.1*(fi - 1.))), 0.), 300. - 220.*band);
+    c += mix(pal(fi*.33 + uTime*.03), vec3(1), .2)*b*(.15 + 2.*band)*smoothstep(0., .05, r)/(r*1.2 + .3);
+  }
+  c += mix(pal(0.), vec3(1), .6)*(.02/(r + .02))*(.3 + uBass + 2.*uBeat);
+  o = vec4(c, 1);
+}`},
+{ name: 'Liquid Plasma', feedback: 0.6, fs: `
+void main(){
+  vec2 uv = centered();
+  uv *= 1.6 - .3*uBass;
+  float t = uTravel*.25;
+  vec2 p = uv;
+  for (int i = 1; i < 6; i++){
+    float fi = float(i);
+    p += vec2(.6/fi*sin(fi*p.y + t + .3*fi), .6/fi*cos(fi*p.x + t*1.1 + .5*fi)) * (1. + .5*uMid);
+  }
+  float v = .5 + .5*sin(p.x + p.y);
+  float bands = abs(sin(v*PI*4. + uTravel));
+  vec3 c = pal(v + uTime*.02)*(.35 + .9*uMid);
+  c += mix(pal(v + .5), vec3(1), .4)*pow(1. - bands, 12.)*(.4 + 1.5*uHigh + uBeat);
+  c *= 1.15 - .35*length(uv)/1.6;
+  o = vec4(c, 1);
+}`},
+];
+
+const VS = `#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0, 1); }`;
+
+// feedback: max of this frame and a slightly zoomed, faded copy of the last one; RGB split on beats
+const COMPOSITE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene, uPrev;
+uniform vec2 uRes;
+uniform float uBeat, uBass, uFeedback;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy/uRes;
+  vec2 c = uv - .5;
+  float ab = .0015 + uBeat*.012;
+  vec3 s = vec3(texture(uScene, .5 + c*(1. + ab)).r, texture(uScene, uv).g, texture(uScene, .5 + c*(1. - ab)).b);
+  vec3 p = texture(uPrev, .5 + c*(.982 - uBass*.012)).rgb;
+  o = vec4(max(s, p*uFeedback), 1);
+}`;
+
+const BLIT_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+uniform float uBeat, uTime;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy/uRes;
+  vec3 col = texture(uTex, uv).rgb;
+  vec2 c = uv - .5;
+  col *= 1. - .55*dot(c, c);
+  col *= 1. + uBeat*.12;
+  col = col/(1. + col*.15);                       // soft highlight roll-off
+  float n = fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233)))*43758.5453);
+  col += (n - .5)/255.;                           // dither against banding
+  o = vec4(col, 1);
+}`;
+
+// =====================================================================
+// WebGL plumbing
+// =====================================================================
+const canvas = $('c');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false });
+if (!gl) toast('This browser has no WebGL2. Use a recent Chrome.', 20000);
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'p');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  p.u = {};
+  return p;
+}
+function loc(p, name) { return name in p.u ? p.u[name] : (p.u[name] = gl.getUniformLocation(p, name)); }
+
+let progs = [], composite, blit;
+try {
+  progs = SCENES.map(s => program(COMMON + s.fs));
+  composite = program(COMPOSITE_FS);
+  blit = program(BLIT_FS);
+} catch (e) { console.error(e); toast('Shader error: ' + e.message.slice(0, 200), 20000); }
+
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+function makeTarget(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  return { tex, fb };
+}
+function freeTarget(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
+
+let CW = 0, CH = 0, IW = 0, IH = 0, quality = 1;
+let sceneT, hist = [];
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  CW = Math.round(innerWidth * dpr); CH = Math.round(innerHeight * dpr);
+  canvas.width = CW; canvas.height = CH;
+  // cap the internal render size so big/retina screens stay smooth
+  const s = Math.min(1, Math.sqrt(2.2e6 / (CW * CH))) * quality;
+  IW = Math.max(2, Math.round(CW * s)); IH = Math.max(2, Math.round(CH * s));
+  freeTarget(sceneT); hist.forEach(freeTarget);
+  sceneT = makeTarget(IW, IH); hist = [makeTarget(IW, IH), makeTarget(IW, IH)];
+}
+addEventListener('resize', resize);
+resize();
+
+// =====================================================================
+// Palette (from album art)
+// =====================================================================
+function rgb2hsl(r, g_, b) {
+  r /= 255; g_ /= 255; b /= 255;
+  const mx = Math.max(r, g_, b), mn = Math.min(r, g_, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g_ - b) / d + (g_ < b ? 6 : 0) : mx === g_ ? (b - r) / d + 2 : (r - g_) / d + 4;
+  return [h / 6, s, l];
+}
+function hsl2rgb(h, s, l) {
+  if (s === 0) return [l, l, l];
+  const f = (p, q, t) => { t = ((t % 1) + 1) % 1; return t < 1/6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
+  const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  return [f(p, q, h + 1/3), f(p, q, h), f(p, q, h - 1/3)];
+}
+const DEFAULT_COLORS = [[1.0, 0.2, 0.5], [0.1, 0.8, 0.85], [0.6, 0.3, 1.0]];
+let colTarget = DEFAULT_COLORS.map(c => c.slice());
+let colCur = DEFAULT_COLORS.map(c => c.slice());
+
+function paletteFromImage(url) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const n = 40, c = document.createElement('canvas'); c.width = c.height = n;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, n, n);
+      const d = x.getImageData(0, 0, n, n).data;
+      const bins = {}; let satSum = 0, count = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const [h, s, l] = rgb2hsl(d[i], d[i + 1], d[i + 2]);
+        count++; satSum += s;
+        if (l < 0.08 || l > 0.97) continue;
+        const k = Math.floor(h * 12) % 12, w = s * s + 0.02;
+        const bn = bins[k] || (bins[k] = { w: 0, h: 0, s: 0 });
+        bn.w += w; bn.h += h * w; bn.s += s * w;
+      }
+      const top = Object.values(bins).sort((a, b) => b.w - a.w).slice(0, 3);
+      if (satSum / count < 0.12 || !top.length) {
+        colTarget = [[0.95, 0.95, 1.0], [0.55, 0.6, 0.75], [0.8, 0.82, 0.9]];
+        return;
+      }
+      const cols = top.map(b => hsl2rgb(b.h / b.w, clamp(b.s / b.w * 1.3, 0.6, 1), 0.55));
+      // only one strong hue? add its neighbours so scenes still have contrast
+      while (cols.length < 3) {
+        const h0 = top[0].h / top[0].w;
+        cols.push(hsl2rgb(h0 + (cols.length === 1 ? 0.45 : 0.15), 0.85, 0.55));
+      }
+      colTarget = cols;
+    } catch (e) { /* image not readable: keep current colors */ }
+  };
+  img.src = url;
+}
+
+// =====================================================================
+// Audio analysis
+// =====================================================================
+let actx = null, analyser = null, freq = null, audioStream = null;
+const lv = { bass: 0, mid: 0, high: 0, energy: 0, beat: 0 };
+const peaks = { bass: 0.2, mid: 0.2, high: 0.2 };
+const SPEC_N = 32, spec = new Float32Array(SPEC_N);
+let specPeak = 0.2, specBins = [];
+const bassHist = [];
+let lastBeat = 0;
+let sensitivity = +store.get('sens', '1');
+
+async function startAudio() {
+  try {
+    audioStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'monitor' },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+      systemAudio: 'include',
+      selfBrowserSurface: 'exclude',
+    });
+  } catch (e) { toast('Audio not started: ' + e.message); return; }
+  audioStream.getVideoTracks().forEach(t => t.stop());
+  const tracks = audioStream.getAudioTracks();
+  if (!tracks.length) { toast('No audio came through. Pick Entire Screen and turn on "Share system audio".', 7000); return; }
+  if (actx) actx.close();
+  actx = new AudioContext();
+  const src = actx.createMediaStreamSource(new MediaStream(tracks));
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.5;
+  src.connect(analyser);
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  const ny = actx.sampleRate / 2;
+  specBins = [];
+  for (let i = 0; i <= SPEC_N; i++) specBins.push(Math.max(1, Math.round(30 * Math.pow(14000 / 30, i / SPEC_N) / ny * freq.length)));
+  tracks[0].addEventListener('ended', () => { analyser = null; updateUI(); toast('Audio sharing stopped.'); });
+  updateUI();
+}
+
+function band(a, b) {
+  const ny = actx.sampleRate / 2, n = freq.length;
+  const i0 = Math.max(1, Math.floor(a / ny * n)), i1 = Math.max(i0 + 1, Math.floor(b / ny * n));
+  let s = 0; for (let i = i0; i < i1; i++) s += freq[i];
+  return s / (i1 - i0) / 255;
+}
+
+function updateAudio(dt) {
+  lv.beat *= Math.pow(0.008, dt);
+  if (!analyser) {
+    for (const k of ['bass', 'mid', 'high', 'energy']) lv[k] *= 0.95;
+    for (let i = 0; i < SPEC_N; i++) spec[i] *= 0.95;
+    return;
+  }
+  analyser.getByteFrequencyData(freq);
+  const raw = { bass: band(25, 150), mid: band(150, 2000), high: band(2000, 12000) };
+  for (const k in raw) {
+    // adaptive gain: quiet songs still move, loud songs don't max out
+    peaks[k] = Math.max(raw[k], peaks[k] * Math.pow(0.85, dt), 0.04);
+    const v = Math.min(1, Math.pow(raw[k] / peaks[k], 1.6) * sensitivity);
+    lv[k] += (v - lv[k]) * (v > lv[k] ? 0.6 : 0.15);
+  }
+  lv.energy = lv.bass * 0.5 + lv.mid * 0.3 + lv.high * 0.2;
+
+  let mx = 0;
+  const rawSpec = new Float32Array(SPEC_N);
+  for (let i = 0; i < SPEC_N; i++) {
+    const a = specBins[i], b = Math.max(a + 1, specBins[i + 1]);
+    let s = 0; for (let j = a; j < b; j++) s += freq[j];
+    rawSpec[i] = s / (b - a) / 255; mx = Math.max(mx, rawSpec[i]);
+  }
+  specPeak = Math.max(mx, specPeak * Math.pow(0.8, dt), 0.05);
+  for (let i = 0; i < SPEC_N; i++) {
+    const v = Math.min(1, Math.pow(rawSpec[i] / specPeak, 1.5) * sensitivity);
+    spec[i] += (v - spec[i]) * (v > spec[i] ? 0.7 : 0.2);
+  }
+
+  bassHist.push(raw.bass); if (bassHist.length > 45) bassHist.shift();
+  const avg = bassHist.reduce((a, b) => a + b, 0) / bassHist.length;
+  const now = performance.now();
+  if (raw.bass > avg * (1.3 - 0.12 * (sensitivity - 1)) && raw.bass > peaks.bass * 0.45 && now - lastBeat > 230) {
+    lastBeat = now; onBeat();
+  }
+}
+
+// =====================================================================
+// Scenes, timing, rendering
+// =====================================================================
+let sceneIdx = clamp(+store.get('scene', '0') || 0, 0, SCENES.length - 1);
+let autoCycle = store.get('auto', '1') === '1';
+let trails = +store.get('trails', '1');
+let lastSwitch = performance.now(), pendingSwitch = false;
+let time = 0, travel = 0, ping = 0;
+
+function setScene(i, announce = true) {
+  sceneIdx = ((i % SCENES.length) + SCENES.length) % SCENES.length;
+  store.set('scene', String(sceneIdx));
+  lastSwitch = performance.now(); pendingSwitch = false;
+  if (announce) {
+    const el = $('scene-name'); el.textContent = SCENES[sceneIdx].name; el.classList.add('on');
+    clearTimeout(setScene.t); setScene.t = setTimeout(() => el.classList.remove('on'), 2200);
+  }
+  document.querySelectorAll('#scene-buttons button').forEach((b, j) => b.classList.toggle('cur', j === sceneIdx));
+}
+function randomScene() {
+  let n; do { n = Math.floor(Math.random() * SCENES.length); } while (n === sceneIdx && SCENES.length > 1);
+  setScene(n);
+}
+
+function onBeat() {
+  lv.beat = 1;
+  if (pendingSwitch) randomScene();   // auto changes land on a beat
+}
+
+function render(dt) {
+  time += dt;
+  updateAudio(dt);
+  travel += dt * (0.25 + lv.energy * 1.6 + lv.beat * 1.0);
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) colCur[i][k] += (colTarget[i][k] - colCur[i][k]) * Math.min(1, dt * 1.5);
+  if (autoCycle && analyser && performance.now() - lastSwitch > 30000) pendingSwitch = true;
+  if (pendingSwitch && performance.now() - lastSwitch > 34000) randomScene();  // no beat found: switch anyway
+  if (!progs.length) return;
+
+  // 1) scene
+  const p = progs[sceneIdx];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fb);
+  gl.viewport(0, 0, IW, IH);
+  gl.useProgram(p);
+  gl.uniform2f(loc(p, 'uRes'), IW, IH);
+  gl.uniform1f(loc(p, 'uTime'), time);
+  gl.uniform1f(loc(p, 'uTravel'), travel);
+  gl.uniform1f(loc(p, 'uBass'), lv.bass);
+  gl.uniform1f(loc(p, 'uMid'), lv.mid);
+  gl.uniform1f(loc(p, 'uHigh'), lv.high);
+  gl.uniform1f(loc(p, 'uBeat'), lv.beat);
+  gl.uniform1f(loc(p, 'uEnergy'), lv.energy);
+  gl.uniform3fv(loc(p, 'uC1'), colCur[0]);
+  gl.uniform3fv(loc(p, 'uC2'), colCur[1]);
+  gl.uniform3fv(loc(p, 'uC3'), colCur[2]);
+  gl.uniform1fv(loc(p, 'uSpec[0]'), spec);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // 2) feedback composite into history
+  const src = hist[ping], dst = hist[1 - ping];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+  gl.useProgram(composite);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneT.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex);
+  gl.uniform1i(loc(composite, 'uScene'), 0);
+  gl.uniform1i(loc(composite, 'uPrev'), 1);
+  gl.uniform2f(loc(composite, 'uRes'), IW, IH);
+  gl.uniform1f(loc(composite, 'uBeat'), lv.beat);
+  gl.uniform1f(loc(composite, 'uBass'), lv.bass);
+  gl.uniform1f(loc(composite, 'uFeedback'), clamp(SCENES[sceneIdx].feedback * trails, 0, 0.93));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  ping = 1 - ping;
+
+  // 3) to screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, CW, CH);
+  gl.useProgram(blit);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dst.tex);
+  gl.uniform1i(loc(blit, 'uTex'), 0);
+  gl.uniform2f(loc(blit, 'uRes'), CW, CH);
+  gl.uniform1f(loc(blit, 'uBeat'), lv.beat);
+  gl.uniform1f(loc(blit, 'uTime'), time);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// adaptive quality: drop render resolution if frames are slow
+let fpsFrames = 0, fpsStart = performance.now();
+function watchPerf(now) {
+  fpsFrames++;
+  if (now - fpsStart > 2500) {
+    const fps = fpsFrames * 1000 / (now - fpsStart);
+    if (fps < 45 && quality > 0.5) { quality = Math.max(0.5, quality * 0.85); resize(); }
+    fpsFrames = 0; fpsStart = now;
+  }
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  render(dt);
+  watchPerf(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// =====================================================================
+// Spotify (Authorization Code + PKCE, no server-side secret needed)
+// =====================================================================
+const SCOPES = 'user-read-currently-playing user-read-playback-state';
+const redirectUri = () => location.origin + location.pathname;
+const clientId = () => store.get('sp_client', '').trim();
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+async function spotifyLogin() {
+  if (location.protocol === 'file:') { toast('Spotify sign-in needs the local server (http://127.0.0.1:8888/). See the setup steps.', 7000); return; }
+  if (!clientId()) { openPanel(true); toast('Paste your Spotify Client ID in Settings first.'); return; }
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  store.set('sp_verifier', verifier);
+  const q = new URLSearchParams({ client_id: clientId(), response_type: 'code', redirect_uri: redirectUri(),
+    code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES });
+  location.href = 'https://accounts.spotify.com/authorize?' + q;
+}
+
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
+  if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
+  const j = await r.json();
+  store.set('sp_access', j.access_token);
+  if (j.refresh_token) store.set('sp_refresh', j.refresh_token);
+  store.set('sp_expires', String(Date.now() + (j.expires_in - 60) * 1000));
+}
+
+async function handleRedirect() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code'), err = q.get('error');
+  if (code || err) history.replaceState(null, '', location.pathname);
+  if (err) { toast('Spotify sign-in cancelled: ' + err); return; }
+  if (code) {
+    try {
+      await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(),
+        client_id: clientId(), code_verifier: store.get('sp_verifier', '') });
+      toast('Spotify connected.');
+    } catch (e) { toast('Spotify sign-in failed: ' + e.message, 8000); }
+  }
+}
+
+function signOut() {
+  ['sp_access', 'sp_refresh', 'sp_expires'].forEach(store.del);
+  currentId = null; setNowPlaying(null); updateUI();
+}
+
+async function accessToken() {
+  const tok = store.get('sp_access', '');
+  if (!tok) return null;
+  if (Date.now() < +store.get('sp_expires', '0')) return tok;
+  const rt = store.get('sp_refresh', '');
+  if (!rt) return null;
+  try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt, client_id: clientId() }); return store.get('sp_access', ''); }
+  catch { signOut(); toast('Spotify session expired. Connect again.'); return null; }
+}
+
+let currentId = null;
+async function pollNowPlaying() {
+  const tok = await accessToken();
+  if (!tok) return;
+  try {
+    const r = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode',
+      { headers: { Authorization: 'Bearer ' + tok } });
+    if (r.status === 401) { store.set('sp_expires', '0'); return; }
+    if (r.status === 204) { currentId = null; setNowPlaying(null); return; }
+    if (!r.ok) return;
+    const j = await r.json(), it = j.item;
+    if (!it) { currentId = null; setNowPlaying(null); return; }
+    if (it.id === currentId) return;
+    const first = currentId === null;
+    currentId = it.id;
+    const imgs = (it.album ? it.album.images : it.images) || [];
+    setNowPlaying({
+      title: it.name,
+      artist: it.artists ? it.artists.map(a => a.name).join(', ') : (it.show ? it.show.name : ''),
+      album: it.album ? it.album.name : '',
+      art: (imgs[1] || imgs[0] || {}).url,
+    });
+    if (!first && autoCycle) pendingSwitch = true;   // new song: new scene on the next beat
+  } catch { /* network hiccup: try again next poll */ }
+}
+
+let hideCard = store.get('hidecard', '0') === '1';
+function setNowPlaying(np) {
+  if (!np) { $('np').classList.remove('on'); document.title = 'Visualizer'; return; }
+  $('np-title').textContent = np.title;
+  $('np-artist').textContent = np.artist;
+  $('np-album').textContent = np.album;
+  document.title = `${np.title} - ${np.artist}`;
+  if (np.art) { $('np-art').src = np.art; $('np-art').style.display = ''; paletteFromImage(np.art); }
+  else $('np-art').style.display = 'none';
+  $('np').classList.toggle('on', !hideCard);
+}
+
+// =====================================================================
+// UI
+// =====================================================================
+function updateUI() {
+  const listening = !!analyser;
+  $('intro').hidden = listening;
+  $('btn-audio').textContent = listening ? 'Restart audio' : 'Start audio';
+  const connected = !!store.get('sp_refresh', '');
+  $('btn-spotify').hidden = connected;
+  $('btn-disconnect').hidden = !connected;
+  $('sp-status').textContent = connected ? 'Spotify: connected.'
+    : location.protocol === 'file:' ? 'Spotify: open this page from http://127.0.0.1:8888/ to connect.'
+    : 'Spotify: not connected.';
+}
+function openPanel(force) { const p = $('panel'); p.hidden = force ? false : !p.hidden; }
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+}
+function setAuto(on) {
+  autoCycle = on; store.set('auto', on ? '1' : '0'); $('auto').checked = on;
+  pendingSwitch = false; lastSwitch = performance.now();
+}
+
+SCENES.forEach((s, i) => {
+  const b = document.createElement('button'); b.textContent = (i + 1) + '. ' + s.name;
+  b.onclick = () => setScene(i); $('scene-buttons').appendChild(b);
+});
+setScene(sceneIdx, false);
+
+$('btn-start').onclick = startAudio;
+$('btn-audio').onclick = startAudio;
+$('btn-spotify').onclick = spotifyLogin;
+$('btn-disconnect').onclick = signOut;
+$('btn-full').onclick = toggleFull;
+$('btn-settings').onclick = () => openPanel();
+$('client-id').value = clientId();
+$('client-id').oninput = e => store.set('sp_client', e.target.value.trim());
+$('redirect').textContent = location.protocol === 'file:' ? 'http://127.0.0.1:8888/' : redirectUri();
+$('sens').value = sensitivity;
+$('sens').oninput = e => { sensitivity = +e.target.value; store.set('sens', e.target.value); };
+$('trails').value = trails;
+$('trails').oninput = e => { trails = +e.target.value; store.set('trails', e.target.value); };
+$('auto').checked = autoCycle;
+$('auto').onchange = e => setAuto(e.target.checked);
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); setScene(sceneIdx + 1); }
+  else if (k === 'Backspace') { e.preventDefault(); setScene(sceneIdx - 1); }
+  else if (k >= '1' && k <= String(SCENES.length)) setScene(+k - 1);
+  else if (k === 'f' || k === 'F') toggleFull();
+  else if (k === 's' || k === 'S') openPanel();
+  else if (k === 'a' || k === 'A') { setAuto(!autoCycle); toast('Auto scene change ' + (autoCycle ? 'on' : 'off'), 1800); }
+  else if (k === 'h' || k === 'H') {
+    hideCard = !hideCard; store.set('hidecard', hideCard ? '1' : '0');
+    $('np').classList.toggle('on', !hideCard && !!currentId);
+  }
+});
+
+// hide controls + cursor when the mouse is still
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if ($('panel').hidden && analyser) document.body.classList.add('idle'); }, 2500);
+}
+addEventListener('mousemove', wake); wake();
+
+handleRedirect().then(() => { updateUI(); pollNowPlaying(); });
+setInterval(pollNowPlaying, 3000);
+updateUI();
+</script>
+</body>
+</html>
