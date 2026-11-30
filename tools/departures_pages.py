@@ -545,6 +545,7 @@ page("lounge/index.html", title="The Lounge", robots="noindex, nofollow", body_a
             <li>Scores and streaks stay in this browser. Nothing is uploaded, nothing to sign up for.</li>
             <li>The lounge isn't on any sign. Members get in through the boarding pass, or by asking the gate agent (press <b>`</b> and type <b>lounge</b>).</li>
             <li>Some games have side doors out on the main concourse, too.</li>
+            <li>There's a <a href="/lounge/jukebox/" style="color:inherit">jukebox</a> in the corner. Bring your own music.</li>
           </ul>
         </div>
         <div class="lg-card-member" id="lgMember">

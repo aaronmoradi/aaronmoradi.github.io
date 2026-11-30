@@ -534,6 +534,7 @@ Off the clock: basketball, music, art. Purple & gold forever.`);
       },
     },
     lounge: { hidden: true, run() { go('/lounge/'); } },
+    jukebox: { hidden: true, run() { go('/lounge/jukebox/'); } },
     upgrade: { hidden: true, run() { go('/lounge/upgrade.html'); } },
     courtside: { hidden: true, run() { go('/lounge/courtside.html'); } },
     turbulence: { hidden: true, run() { go('/lounge/turbulence.html'); } },
@@ -553,6 +554,7 @@ Off the clock: basketball, music, art. Purple & gold forever.`);
   COMMANDS.wordle = { hidden: true, run: COMMANDS.flapdle.run };
   COMMANDS.atc = { hidden: true, run: COMMANDS.tower.run };
   COMMANDS.pack = { hidden: true, run: COMMANDS['carry-on'].run };
+  COMMANDS.visualizer = { hidden: true, run: COMMANDS.jukebox.run };
   Object.entries(SKIN.commands || {}).forEach(([name, c]) => {
     COMMANDS[name] = { desc: c.desc, hidden: c.hidden, run: (args) => c.run(args, { print, go, esc, confetti, closeTerminal }) };
   });
