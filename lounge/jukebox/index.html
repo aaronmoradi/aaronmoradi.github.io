@@ -60,6 +60,11 @@
   #toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:var(--panel); padding:10px 16px;
     border-radius:10px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:calc(100vw - 32px); }
   #toast.on { opacity:1; }
+  #glnote { position:fixed; left:16px; bottom:16px; background:var(--panel); padding:12px 16px;
+    border-radius:12px; max-width:min(400px, calc(100vw - 32px)); font-size:13px; line-height:1.4; z-index:1; }
+  #glnote b { color:var(--text); }
+  #glnote ol { margin:6px 0 4px 18px; padding:0; }
+  #glnote button { float:right; margin-left:10px; }
 </style>
 </head>
 <body>
@@ -111,6 +116,17 @@
 </div>
 
 <div id="toast"></div>
+<div id="glnote" hidden>
+  <button onclick="this.parentNode.hidden=true" aria-label="Close">✕</button>
+  <b>Your browser has 3D graphics (WebGL) turned off.</b> <span id="glnoteMode"></span>
+  To get the full visualizer in Chrome:
+  <ol>
+    <li>Open <b>chrome://settings/system</b> and turn on <b>Use graphics acceleration when available</b>, then Relaunch.</li>
+    <li>If it's still off, open <b>chrome://flags</b>, enable <b>Override software rendering list</b>, and Relaunch.</li>
+    <li>Check <b>chrome://gpu</b>: "WebGL" should say Hardware accelerated.</li>
+  </ol>
+  Or try another up-to-date browser (Edge, Firefox, Safari).
+</div>
 
 <script>
 'use strict';
@@ -438,7 +454,7 @@ void main(){
   }
   float f = r/(1. + .55*w)/(.62 + .25*uBass);
   float ring = .5 - abs(fract(f*9. - uTravel*.4) - .5);
-  float px = 9.*length(vec2(dFdx(f), dFdy(f)));
+  float px = 9./uRes.y/(.62 + .25*uBass);   // ~1px in ring units; no derivatives, so WebGL1 runs it too
   vec3 c = hue(.15 - f*.55 + uTime*.01)*smoothstep(px*1.6, 0., ring)*smoothstep(1.05, .85, f)*smoothstep(0., .12, f);
   o = vec4(c*(.8 + .5*uMid + .4*uBeat), 1);
 }`},
@@ -484,44 +500,103 @@ void main(){
 // =====================================================================
 // WebGL plumbing
 // =====================================================================
-const canvas = $('c');
-const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false });
-if (!gl) toast('This browser has no WebGL2. Use a recent Chrome.', 20000);
+let canvas = $('c');
+// Try WebGL2 first, then WebGL1. Lenient attributes so slow or software GPUs still get a context.
+const GL_ATTRS = { antialias: false, alpha: false, depth: false, stencil: false,
+  failIfMajorPerformanceCaveat: false, powerPreference: 'default' };
+let gl = null, isGL2 = false, mode = 'none', glReady = false, ctx2d = null;
+for (const type of ['webgl2', 'webgl', 'experimental-webgl']) {
+  try { gl = canvas.getContext(type, GL_ATTRS); } catch (e) { gl = null; }
+  if (gl) { isGL2 = type === 'webgl2'; mode = 'gl'; break; }
+}
+if (!gl) {
+  ctx2d = canvas.getContext('2d');
+  mode = ctx2d ? '2d' : 'none';
+  showGLNote(true);
+}
+
+function showGLNote(fallback) {
+  const n = $('glnote'); if (!n) return;
+  $('glnoteMode').textContent = fallback
+    ? 'Showing a simpler backup visual for now.'
+    : 'The visualizer could not start.';
+  n.hidden = false;
+}
+
+// Turn the WebGL2 (GLSL 3.00) shaders into WebGL1 (GLSL 1.00) ones.
+function toGL1(src, isVertex) {
+  src = src.replace(/#version 300 es\s*/, '');
+  if (isVertex) return src.replace(/\bin vec2 p\b/, 'attribute vec2 p');
+  return src
+    .replace(/\bout vec4 o;\s*/, '')
+    .replace(/\bo\s*=\s*vec4/g, 'gl_FragColor = vec4')
+    .replace(/\btexture\(/g, 'texture2D(')
+    // GLSL 1.00 only allows loop/constant array indexes, so look the spectrum up with a loop
+    .replace(/float spec\(float x\)\{[^\n]*\n/, 'float spec(float x){ x = clamp(x, 0., 1.)*31.; float i0 = floor(x), i1 = min(i0 + 1., 31.), a = 0., b = 0.;'
+      + ' for (int k = 0; k < 32; k++){ float fk = float(k); if (fk == i0) a = uSpec[k]; if (fk == i1) b = uSpec[k]; } return mix(a, b, fract(x)); }\n');
+}
 
 function compile(type, src) {
+  if (!isGL2) src = toGL1(src, type === gl.VERTEX_SHADER);
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) || 'compile failed');
   return s;
 }
 function program(fs) {
   const p = gl.createProgram();
+  if (!p) throw new Error('WebGL context unavailable');
   gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
   gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
   gl.bindAttribLocation(p, 0, 'p');
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) || 'link failed');
   p.u = {};
   return p;
 }
 function loc(p, name) { return name in p.u ? p.u[name] : (p.u[name] = gl.getUniformLocation(p, name)); }
 
 let progs = [], composite, blit;
-try {
-  progs = SCENES.map(s => program(COMMON + s.fs));
-  composite = program(COMPOSITE_FS);
-  blit = program(BLIT_FS);
-} catch (e) { console.error(e); toast('Shader error: ' + e.message.slice(0, 200), 20000); }
-
-const quad = gl.createBuffer();
-gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-gl.enableVertexAttribArray(0);
-gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+function initGL() {
+  glReady = false; progs = [];
+  try {
+    // build each scene on its own, so one bad shader doesn't take down the rest
+    progs = SCENES.map((s, i) => {
+      try { return program(COMMON + s.fs); }
+      catch (e) { console.warn('Scene "' + s.name + '" failed to compile:', e); return null; }
+    });
+    composite = program(COMPOSITE_FS);
+    blit = program(BLIT_FS);
+    if (!progs.some(Boolean)) throw new Error('no scene shaders compiled');
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    sceneT = null; hist = [];
+    glReady = true;
+    return true;
+  } catch (e) {
+    console.error(e); progs = [];
+    if (!gl.isContextLost()) {
+      // the GPU path doesn't work here at all: fall back to the 2D visual on a fresh canvas
+      switchTo2D();
+    }
+    return false;
+  }
+}
+function switchTo2D() {
+  const fresh = canvas.cloneNode(false);
+  canvas.replaceWith(fresh); canvas = fresh;
+  gl = null; ctx2d = canvas.getContext('2d');
+  mode = ctx2d ? '2d' : 'none';
+  showGLNote(!!ctx2d);
+  resize();
+}
 
 function makeTarget(w, h) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, isGL2 ? gl.RGBA8 : gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -532,7 +607,7 @@ function makeTarget(w, h) {
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   return { tex, fb };
 }
-function freeTarget(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
+function freeTarget(t) { if (t && gl) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
 
 let CW = 0, CH = 0, IW = 0, IH = 0, quality = 1;
 let sceneT, hist = [];
@@ -543,11 +618,61 @@ function resize() {
   // cap the internal render size so big/retina screens stay smooth
   const s = Math.min(1, Math.sqrt(2.2e6 / (CW * CH))) * quality;
   IW = Math.max(2, Math.round(CW * s)); IH = Math.max(2, Math.round(CH * s));
+  if (mode !== 'gl' || !glReady) return;
   freeTarget(sceneT); hist.forEach(freeTarget);
   sceneT = makeTarget(IW, IH); hist = [makeTarget(IW, IH), makeTarget(IW, IH)];
 }
 addEventListener('resize', resize);
+
+// The GPU can drop the context (driver reset, sleep, too many tabs). Wait for it to come back.
+function watchContext(c) {
+  c.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); glReady = false;
+    toast('Graphics were reset by the browser. Recovering…', 4000);
+  });
+  c.addEventListener('webglcontextrestored', () => {
+    sceneT = null; hist = [];
+    if (initGL()) { resize(); toast('Graphics recovered.', 2000); }
+  });
+}
+if (mode === 'gl') { watchContext(canvas); initGL(); }
 resize();
+
+// ---------------------------------------------------------------------
+// Canvas 2D backup visual, used when WebGL isn't available
+// ---------------------------------------------------------------------
+let ring2d = 0;
+function draw2D() {
+  const x = ctx2d, w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2, m = Math.min(w, h);
+  const c = k => `rgb(${colCur[k].map(v => Math.round(clamp(v, 0, 1) * 255)).join(',')})`;
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = `rgba(0,0,0,${0.18 + 0.1 * (1 - lv.energy)})`;   // fade = trails
+  x.fillRect(0, 0, w, h);
+  x.globalCompositeOperation = 'lighter';
+  // pulsing core
+  const r0 = m * (0.08 + 0.06 * lv.bass + 0.04 * lv.beat);
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, r0 * 2.2);
+  g.addColorStop(0, c(0)); g.addColorStop(0.5, c(2)); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r0 * 2.2, 0, Math.PI * 2); x.fill();
+  // spectrum spokes, mirrored
+  const N = 64, rot = time * 0.15 + travel * 0.05;
+  x.lineCap = 'round'; x.lineWidth = Math.max(2, m * 0.006);
+  for (let i = 0; i < N; i++) {
+    const t = i / N, v = spec[Math.min(SPEC_N - 1, Math.floor((t < 0.5 ? t : 1 - t) * 2 * SPEC_N))] || 0;
+    const a = rot + t * Math.PI * 2, r1 = r0 * 1.4, r2 = r1 + m * (0.03 + 0.32 * v);
+    x.strokeStyle = c(i % 3);
+    x.beginPath(); x.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    x.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); x.stroke();
+  }
+  // expanding ring on each beat
+  if (lv.beat > 0.9) ring2d = r0;
+  if (ring2d) {
+    ring2d += m * 0.012;
+    x.strokeStyle = c(1); x.globalAlpha = Math.max(0, 1 - ring2d / (m * 0.7));
+    x.beginPath(); x.arc(cx, cy, ring2d, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1;
+    if (ring2d > m * 0.7) ring2d = 0;
+  }
+}
 
 // =====================================================================
 // Palette (from album art)
@@ -724,10 +849,12 @@ function render(dt) {
   for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) colCur[i][k] += (colTarget[i][k] - colCur[i][k]) * Math.min(1, dt * 1.5);
   if (autoCycle && analyser && performance.now() - lastSwitch > 30000) pendingSwitch = true;
   if (pendingSwitch && performance.now() - lastSwitch > 34000) randomScene();  // no beat found: switch anyway
-  if (!progs.length) return;
+  if (mode === '2d') { draw2D(); return; }
+  if (mode !== 'gl' || !glReady || gl.isContextLost()) return;
+  if (!sceneT) resize();
 
   // 1) scene
-  const p = progs[sceneIdx];
+  const p = progs[sceneIdx] || progs.find(Boolean);
   gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fb);
   gl.viewport(0, 0, IW, IH);
   gl.useProgram(p);
