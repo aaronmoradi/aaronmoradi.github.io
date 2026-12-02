@@ -79,6 +79,7 @@
 <div id="controls" class="ui">
   <button onclick="location.href='/lounge/'" title="Back to the Lounge">← Lounge</button>
   <button id="btn-audio">Start audio</button>
+  <button id="btn-stop" hidden>Stop audio</button>
   <button id="btn-spotify">Connect Spotify</button>
   <button id="btn-full">Fullscreen</button>
   <button id="btn-settings">Settings</button>
@@ -90,7 +91,8 @@
     <ol>
       <li>Play a song in the Spotify app.</li>
       <li>Click <b>Start</b> below.</li>
-      <li>Choose <b>Entire Screen</b> and turn on <b>Share system audio</b>.</li>
+      <li>Choose <b>Entire Screen</b> and turn on <b>Share system audio</b>.<br>
+        <small>Playing in the Spotify web player instead? Pick its <b>Chrome Tab</b> and turn on <b>Also share tab audio</b>: no screen recording at all.</small></li>
     </ol>
     <button class="primary" id="btn-start">Start</button>
   </div>
@@ -741,7 +743,20 @@ const bassHist = [];
 let lastBeat = 0;
 let sensitivity = +store.get('sens', '1');
 
+// End the capture completely: every track stopped and the audio graph closed. A track left running
+// keeps the operating system's "screen is being observed/recorded" indicator on, even after the tab is gone.
+function stopAudio(quiet) {
+  if (audioStream) audioStream.getTracks().forEach(t => t.stop());
+  audioStream = null;
+  if (actx) { actx.close().catch(() => {}); actx = null; }
+  const was = !!analyser;
+  analyser = null;
+  updateUI();
+  if (was && !quiet) toast('Audio sharing stopped.');
+}
+
 async function startAudio() {
+  stopAudio(true);   // never stack a second capture on top of the first
   try {
     audioStream = await navigator.mediaDevices.getDisplayMedia({
       video: { displaySurface: 'monitor' },
@@ -752,8 +767,7 @@ async function startAudio() {
   } catch (e) { toast('Audio not started: ' + e.message); return; }
   audioStream.getVideoTracks().forEach(t => t.stop());
   const tracks = audioStream.getAudioTracks();
-  if (!tracks.length) { toast('No audio came through. Pick Entire Screen and turn on "Share system audio".', 7000); return; }
-  if (actx) actx.close();
+  if (!tracks.length) { stopAudio(true); toast('No audio came through. Share a tab with "Also share tab audio", or Entire Screen with "Share system audio".', 7000); return; }
   actx = new AudioContext();
   const src = actx.createMediaStreamSource(new MediaStream(tracks));
   analyser = actx.createAnalyser();
@@ -764,9 +778,11 @@ async function startAudio() {
   const ny = actx.sampleRate / 2;
   specBins = [];
   for (let i = 0; i <= SPEC_N; i++) specBins.push(Math.max(1, Math.round(30 * Math.pow(14000 / 30, i / SPEC_N) / ny * freq.length)));
-  tracks[0].addEventListener('ended', () => { analyser = null; updateUI(); toast('Audio sharing stopped.'); });
+  tracks[0].addEventListener('ended', () => stopAudio());   // the browser's own "Stop sharing" bar
   updateUI();
 }
+// leaving, closing or reloading the tab releases the capture straight away
+addEventListener('pagehide', () => stopAudio(true));
 
 function band(a, b) {
   const ny = actx.sampleRate / 2, n = freq.length;
@@ -1024,6 +1040,7 @@ function updateUI() {
   const listening = !!analyser;
   $('intro').hidden = listening;
   $('btn-audio').textContent = listening ? 'Restart audio' : 'Start audio';
+  $('btn-stop').hidden = !listening;
   const connected = !!store.get('sp_refresh', '');
   $('btn-spotify').hidden = connected;
   $('btn-disconnect').hidden = !connected;
@@ -1048,6 +1065,7 @@ setScene(sceneIdx, false);
 
 $('btn-start').onclick = startAudio;
 $('btn-audio').onclick = startAudio;
+$('btn-stop').onclick = () => stopAudio();
 $('btn-spotify').onclick = spotifyLogin;
 $('btn-disconnect').onclick = signOut;
 $('btn-full').onclick = toggleFull;
