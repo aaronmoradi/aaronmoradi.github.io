@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Gravity · Aaron Moradi</title>
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=2" />
+<link rel="stylesheet" href="/lab/lab.css" />
+<style>
+  @font-face { font-family: "Overpass"; src: url("/departures/fonts/overpass.woff2") format("woff2-variations"); font-weight: 100 900; unicode-range: U+0000-00B6, U+00B8-FFFF; }
+  @font-face { font-family: "Overpass Mono"; src: url("/departures/fonts/overpass-mono-600.woff2") format("woff2"); }
+  html, body { margin: 0; height: 100%; background: #0c0d10; color: #fff; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .mono { font: 600 11px "Overpass Mono", monospace; letter-spacing: .16em; text-transform: uppercase; }
+  .top { position: fixed; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .hint { color: rgba(255, 255, 255, .55); line-height: 1.6; max-width: 36ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .bar button { color: #fff; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 8px 12px 7px; cursor: pointer; }
+  .bar button[aria-pressed="true"] { background: #fff; color: #000; }
+  .bar button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .bar [hidden] { display: none; }
+  .ghost { position: fixed; left: -9999px; opacity: 0; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="sr">
+  <h1>Aaron Moradi</h1>
+  <p>Assistant Chief of Staff at XYZ in Santa Monica. B.S. Computer Science, cum laude, Syracuse University, 2025. Born and raised in Los Angeles.</p>
+  <p><a href="/resume/">Résumé</a> · <a href="/#pass">Send a boarding pass</a> · <a href="/">Main site</a></p>
+</div>
+<div class="top">
+  <div class="hint mono" id="hint">Gravity · grab anything and throw it<br><span id="hint2">Type to drop letters · space for zero-G</span></div>
+  <div class="bar mono" role="toolbar" aria-label="Physics controls">
+    <button type="button" id="zero" aria-pressed="false">Zero-G</button>
+    <button type="button" id="flip" aria-pressed="false">Flip ⇅</button>
+    <button type="button" id="quake">Quake</button>
+    <button type="button" id="tilt" aria-pressed="false" hidden>Tilt 📱</button>
+    <button type="button" id="reset">Reset</button>
+  </div>
+</div>
+<input class="ghost" id="type" aria-label="Type letters to drop" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/liquid/">A · Liquid</a><a href="/lab/mirror/">B · Mirror</a><a href="/lab/swarm/">C · Swarm</a><a href="/lab/gravity/" aria-current="page">D · Gravity</a></nav>
+<script src="/lab/gravity/matter.min.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { Engine, Bodies, Body, Composite, Mouse, MouseConstraint, Events, Query, Vector } = Matter;
+  const cv = document.getElementById('c'), g = cv.getContext('2d');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const ROUTE = ['#e3131b', '#a05da5', '#0072bc', '#f8a31a', '#fdb913', '#00a650', '#e16710'];
+  const photo = new Image(); photo.src = '/assets/img/aaron-grad-560.webp';
+
+  const engine = Engine.create({ enableSleeping: false, positionIterations: 10, velocityIterations: 8 });
+  const world = engine.world;
+  let W, H, dpr, U, walls = [];
+  const WALL = 0x0002, FLOOR = 66;
+
+  function size() {
+    dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    if (typeof mouse !== 'undefined') mouse.pixelRatio = dpr;
+    U = Math.min(W / 1366, H / 860) ** .85;   // a size unit, so a phone gets a phone-sized pile
+    U = Math.max(.42, Math.min(1.25, U));
+    if (walls.length) Composite.remove(world, walls);
+    const t = 400, o = { isStatic: true, label: 'wall', friction: .6, collisionFilter: { category: WALL } };
+    walls = [
+      Bodies.rectangle(W / 2, H + t / 2 - FLOOR, W + 2 * t, t, o),   // floor sits above the prototype switcher
+      Bodies.rectangle(W / 2, -t / 2, W + 2 * t, t, o),
+      Bodies.rectangle(-t / 2, H / 2, t, H * 3, o),
+      Bodies.rectangle(W + t / 2, H / 2, t, H * 3, o),
+    ];
+    Composite.add(world, walls);
+  }
+
+  /* ---------- things ---------- */
+  const things = [];
+  // new things fly in from off-screen, so they ghost through the walls until they're fully inside the room
+  function add(b, draw, extra = {}) { b.draw = draw; Object.assign(b, extra); b.collisionFilter.mask = ~WALL; b.entering = true; things.push(b); Composite.add(world, b); return b; }
+  function letter(ch, x, y, color, size) {
+    const s = size || 150 * U, w = ch === ' ' ? 0 : (ch === 'M' || ch === 'W' ? 1.0 : ch === 'I' ? .5 : .82) * s;
+    if (!w) return;
+    const b = Bodies.rectangle(x, y, w, s * .96, { chamfer: { radius: 10 * U }, restitution: .15, friction: .5, density: .002 });
+    return add(b, (b) => {
+      g.fillStyle = color; rr(-w / 2, -s * .48, w, s * .96, 12 * U); g.fill(); flat();
+      g.fillStyle = '#fff'; g.font = `900 ${s * .82}px Overpass, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(ch, 0, s * .07);
+    });
+  }
+  function card(x, y, kicker, title, sub, opts = {}) {
+    const w = (opts.w || 300) * U, h = (opts.h || 120) * U;
+    const b = Bodies.rectangle(x, y, w, h, { chamfer: { radius: 14 * U }, restitution: .1, friction: .55, density: .0012 });
+    return add(b, () => {
+      g.fillStyle = opts.bg || '#f4f1ea'; rr(-w / 2, -h / 2, w, h, 14 * U); g.fill(); flat();
+      g.fillStyle = opts.accent || '#e3131b'; rr(-w / 2, -h / 2, 10 * U, h, { tl: 14 * U, bl: 14 * U }); g.fill();
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      const x0 = -w / 2 + 26 * U;
+      g.fillStyle = opts.kc || '#6b6f76'; g.font = `600 ${12 * U}px "Overpass Mono", monospace`; g.fillText(kicker.toUpperCase(), x0, -h / 2 + 30 * U);
+      g.fillStyle = opts.fg || '#111'; g.font = `900 ${(opts.ts || 28) * U}px Overpass, sans-serif`; g.fillText(title, x0, -h / 2 + (opts.ty || 66) * U);
+      if (sub) { g.fillStyle = opts.sc || '#444'; g.font = `500 ${15 * U}px Overpass, sans-serif`; g.fillText(sub, x0, -h / 2 + (opts.sy || 94) * U); }
+      if (opts.href) { g.fillStyle = opts.accent || '#e3131b'; g.font = `900 ${22 * U}px Overpass, sans-serif`; g.textAlign = 'right'; g.fillText('→', w / 2 - 18 * U, h / 2 - 18 * U); }
+    }, { href: opts.href });
+  }
+  function ball(x, y) {
+    const r = 46 * U;
+    const b = Bodies.circle(x, y, r, { restitution: .82, friction: .05, frictionAir: .002, density: .0009 });
+    return add(b, () => {
+      g.fillStyle = '#e8762b'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); flat();
+      g.strokeStyle = '#1b1b1b'; g.lineWidth = 2.6 * U;
+      g.beginPath(); g.moveTo(-r, 0); g.lineTo(r, 0); g.moveTo(0, -r); g.lineTo(0, r); g.stroke();
+      g.beginPath(); g.arc(-r * 1.25, 0, r * .9, -.95, .95); g.stroke();
+      g.beginPath(); g.arc(r * 1.25, 0, r * .9, Math.PI - .95, Math.PI + .95); g.stroke();
+    });
+  }
+  function polaroid(x, y) {
+    const w = 190 * U, h = 230 * U;
+    const b = Bodies.rectangle(x, y, w, h, { chamfer: { radius: 4 * U }, restitution: .1, friction: .6, density: .0012 });
+    return add(b, () => {
+      g.fillStyle = '#fbfaf6'; rr(-w / 2, -h / 2, w, h, 4 * U); g.fill(); flat();
+      const p = 12 * U, iw = w - 2 * p, ih = h - 56 * U;
+      g.fillStyle = '#222'; g.fillRect(-w / 2 + p, -h / 2 + p, iw, ih);
+      if (photo.complete && photo.naturalWidth) {
+        const sw = photo.naturalWidth * .62, sh = sw * ih / iw;
+        g.drawImage(photo, photo.naturalWidth * .18, photo.naturalHeight * .25, sw, sh, -w / 2 + p, -h / 2 + p, iw, ih);
+      }
+      g.fillStyle = '#333'; g.font = `600 ${12 * U}px "Overpass Mono", monospace`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.fillText("SYRACUSE · MAY '25", 0, h / 2 - 20 * U);
+    });
+  }
+  function pill(x, y, text, color) {
+    g.font = `800 ${18 * U}px Overpass, sans-serif`;
+    const w = g.measureText(text).width + 34 * U, h = 40 * U;
+    const b = Bodies.rectangle(x, y, w, h, { chamfer: { radius: h / 2 }, restitution: .3, friction: .4, density: .001 });
+    return add(b, () => {
+      g.fillStyle = color; rr(-w / 2, -h / 2, w, h, h / 2); g.fill(); flat();
+      g.fillStyle = '#fff'; g.font = `800 ${18 * U}px Overpass, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 1.5 * U);
+    });
+  }
+  const flat = () => { g.shadowColor = 'transparent'; };
+  function rr(x, y, w, h, r) {
+    const R = typeof r === 'number' ? { tl: r, tr: r, br: r, bl: r } : { tl: 0, tr: 0, br: 0, bl: 0, ...r };
+    g.beginPath(); g.moveTo(x + R.tl, y); g.lineTo(x + w - R.tr, y); g.quadraticCurveTo(x + w, y, x + w, y + R.tr);
+    g.lineTo(x + w, y + h - R.br); g.quadraticCurveTo(x + w, y + h, x + w - R.br, y + h); g.lineTo(x + R.bl, y + h);
+    g.quadraticCurveTo(x, y + h, x, y + h - R.bl); g.lineTo(x, y + R.tl); g.quadraticCurveTo(x, y, x + R.tl, y); g.closePath();
+  }
+
+  const timers = [];
+  const later = (ms, f) => timers.push(setTimeout(f, ms));
+  function build() {
+    timers.splice(0).forEach(clearTimeout);
+    things.splice(0).forEach((b) => Composite.remove(world, b));
+    const name = W < 700 ? ['AARON', 'MORADI'] : ['AARON MORADI'];
+    // the bottom line lands first so the top line can settle onto it, and both share a grid so they stack
+    const longest = Math.max(...name.map((l) => l.length));
+    const sz = Math.min(150 * U, (W * .94) / (longest * .9)), step = sz * .9;
+    let k = 0;
+    name.slice().reverse().forEach((line, li) => {
+      const x0 = W / 2 - (line.length - 1) * step / 2;
+      [...line].forEach((ch, i) => later(k++ * 70 + li * 500, () => letter(ch, x0 + i * step, -sz, ROUTE[i % ROUTE.length], sz)));
+    });
+    const col = (f) => W * f;
+    const drops = [
+      () => card(col(.22), -200, 'Now · since Oct 2025', 'XYZ', 'Assistant Chief of Staff · Santa Monica', { w: 330, accent: '#e3131b' }),
+      () => card(col(.7), -200, 'Class of 2025', 'Syracuse', 'B.S. Computer Science · cum laude', { w: 310, accent: '#f76900' }),
+      () => card(col(.45), -200, 'Summer 2024', 'PlanetArt', 'Data Science Analyst Intern · Calabasas', { w: 330, accent: '#0072bc' }),
+      () => polaroid(col(.85), -260),
+      () => ball(col(.15), -120),
+      () => card(col(.58), -200, 'Home', 'Los Angeles', 'Born and raised', { w: 260, accent: '#a05da5' }),
+      () => pill(col(.3), -80, 'Python', '#0072bc'), () => pill(col(.4), -80, 'C', '#4a4f57'), () => pill(col(.5), -80, 'Excel', '#00a650'),
+      () => pill(col(.62), -80, 'Farsi', '#a05da5'), () => pill(col(.75), -80, 'Streamlit', '#e3131b'), () => pill(col(.35), -80, 'London ’23', '#fdb913'),
+      () => card(col(.3), -200, 'Say hi', 'Boarding pass', 'Send Aaron a note', { w: 270, accent: '#00a650', href: '/#pass' }),
+      () => card(col(.66), -200, 'Paper trail', 'Résumé', 'The whole line so far', { w: 260, accent: '#fdb913', href: '/resume/' }),
+      () => card(col(.5), -200, 'Back to', 'aaronmoradi.com', '', { w: 290, h: 90, ts: 26, ty: 64, accent: '#8b9099', href: '/' }),
+    ];
+    drops.forEach((f, i) => later(1100 + i * 210, f));
+  }
+
+  /* ---------- hands ---------- */
+  var mouse = Mouse.create(cv);
+  mouse.pixelRatio = dpr;   // matter scales by canvas.width / clientWidth, so undo our dpr
+  const mc = MouseConstraint.create(engine, { mouse, constraint: { stiffness: .25, damping: .08, render: { visible: false } } });
+  Composite.add(world, mc);
+  // a tap (no drag) on a link card follows the link
+  let down = null;
+  cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  cv.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 350; down = null;
+    if (moved > 8 || !quick) return;
+    const hit = Query.point(things, { x: e.clientX, y: e.clientY })[0];
+    if (hit && hit.href) location.href = hit.href;
+    else if (!hit) burst(e.clientX, e.clientY);   // tapping empty space shoves everything away
+  });
+  cv.addEventListener('pointermove', (e) => {
+    const hit = Query.point(things, { x: e.clientX, y: e.clientY })[0];
+    cv.style.cursor = mc.body ? 'grabbing' : hit ? (hit.href ? 'pointer' : 'grab') : 'default';
+  });
+  function burst(x, y) {
+    things.forEach((b) => {
+      const d = Vector.sub(b.position, { x, y }), L = Math.max(40, Vector.magnitude(d));
+      if (L > 420 * U) return;
+      Body.setVelocity(b, Vector.add(b.velocity, Vector.mult(Vector.normalise(d), 28 * (1 - L / (420 * U)))));
+      Body.setAngularVelocity(b, b.angularVelocity + (Math.random() - .5) * .3);
+    });
+    rings.push({ x, y, r: 0 });
+  }
+  const rings = [];
+
+  /* ---------- the knobs ---------- */
+  const btn = (id) => document.getElementById(id);
+  let zeroG = false, flipped = false, tilting = false;
+  function setGravity() {
+    if (tilting) return;
+    engine.gravity.x = 0; engine.gravity.y = zeroG ? 0 : flipped ? -1 : 1;
+    btn('zero').setAttribute('aria-pressed', String(zeroG)); btn('flip').setAttribute('aria-pressed', String(flipped));
+    if (zeroG) things.forEach((b) => { Body.setVelocity(b, { x: (Math.random() - .5) * 3, y: -Math.random() * 4 - 1 }); Body.setAngularVelocity(b, (Math.random() - .5) * .06); });
+  }
+  btn('zero').addEventListener('click', () => { zeroG = !zeroG; setGravity(); });
+  btn('flip').addEventListener('click', () => { flipped = !flipped; zeroG = false; setGravity(); });
+  btn('quake').addEventListener('click', quake);
+  btn('reset').addEventListener('click', () => { zeroG = flipped = false; setGravity(); build(); });
+  let quakeT = 0;
+  function quake() {
+    quakeT = 1;
+    things.forEach((b) => { Body.setVelocity(b, { x: (Math.random() - .5) * 26, y: -Math.random() * 26 * (flipped ? -1 : 1) }); Body.setAngularVelocity(b, (Math.random() - .5) * .4); });
+  }
+  // a hard shake of the phone is a quake too
+  let lastShake = 0;
+  addEventListener('devicemotion', (e) => {
+    const a = e.accelerationIncludingGravity; if (!a || !tilting) return;
+    const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    if (m > 32 && performance.now() - lastShake > 900) { lastShake = performance.now(); quake(); }
+  });
+  if (touch && 'DeviceOrientationEvent' in window) {
+    btn('tilt').hidden = false;
+    btn('tilt').addEventListener('click', async () => {
+      if (tilting) { tilting = false; btn('tilt').setAttribute('aria-pressed', 'false'); setGravity(); return; }
+      try { if (typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch { return; }
+      try { if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch {}
+      tilting = true; btn('tilt').setAttribute('aria-pressed', 'true');
+      btn('hint2').textContent = 'Tilt to pour · shake for a quake';
+    });
+    addEventListener('deviceorientation', (e) => {
+      if (!tilting || e.beta == null) return;
+      // pour the pile around: gamma is left-right, beta is front-back
+      const ang = (screen.orientation && screen.orientation.angle) || 0;
+      let gx = Math.max(-1, Math.min(1, e.gamma / 45)), gy = Math.max(-1, Math.min(1, (e.beta - 20) / 45));
+      if (ang === 90) [gx, gy] = [gy, -gx]; else if (ang === 270 || ang === -90) [gx, gy] = [-gy, gx];
+      engine.gravity.x = gx; engine.gravity.y = gy;
+    });
+  }
+  /* type to drop letters in */
+  let ti = 0;
+  function drop(ch) {
+    if (!/^[A-Z0-9&!?']$/.test(ch)) return;
+    const s = 150 * U, x = s / 2 + Math.random() * (W - s);
+    const b = letter(ch, x, flipped ? H + s : -s, ROUTE[ti++ % ROUTE.length]);
+    if (b) Body.setVelocity(b, { x: 0, y: flipped ? -8 : 8 });
+    // keep the pile from growing forever
+    if (things.length > 90) { const old = things.shift(); Composite.remove(world, old); }
+  }
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('button, a')) return;
+    if (e.key === ' ') { e.preventDefault(); zeroG = !zeroG; setGravity(); return; }
+    if (e.key.length === 1) drop(e.key.toUpperCase());
+  });
+  btn('hint').addEventListener('click', () => btn('type').focus());
+  btn('type').addEventListener('input', (e) => { const v = e.target.value; if (v) drop(v.slice(-1).toUpperCase()); e.target.value = ''; });
+
+  /* ---------- draw ---------- */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(1000 / 30, now - last); last = now;
+    if (zeroG && !tilting) things.forEach((b) => { if (b !== mc.body) Body.applyForce(b, b.position, { x: Math.sin(now / 1700 + b.id) * b.mass * .000015, y: Math.cos(now / 1900 + b.id) * b.mass * .000015 }); });
+    Engine.update(engine, dt);
+    // anything that escapes gets put back in the room
+    things.forEach((b) => {
+      if (b.entering && b.bounds.min.y > 2 && b.bounds.max.y < H - FLOOR - 2 && b.bounds.min.x > 2 && b.bounds.max.x < W - 2) { b.entering = false; b.collisionFilter.mask = 0xFFFFFFFF; }
+    });
+    things.forEach((b) => { if (b.position.y > H + 600 || b.position.y < -900 || b.position.x < -600 || b.position.x > W + 600) { Body.setPosition(b, { x: W / 2, y: H * .3 }); Body.setVelocity(b, { x: 0, y: 0 }); } });
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let sx = 0, sy = 0;
+    if (quakeT > 0) { sx = (Math.random() - .5) * 14 * quakeT; sy = (Math.random() - .5) * 14 * quakeT; quakeT *= .9; if (quakeT < .02) quakeT = 0; }
+    g.translate(sx, sy);
+    g.fillStyle = '#0c0d10'; g.fillRect(-20, -20, W + 40, H + 40);
+    // a faint departures-board grid on the back wall
+    g.strokeStyle = 'rgba(255,255,255,.035)'; g.lineWidth = 1;
+    const step = 44 * U;
+    g.beginPath(); for (let x = (W / 2) % step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); } for (let y = (H / 2) % step; y < H; y += step) { g.moveTo(0, y); g.lineTo(W, y); } g.stroke();
+    // floor line
+    g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, H - FLOOR, W, 1);
+    for (const r of rings) { r.r += 18; g.strokeStyle = `rgba(255,255,255,${Math.max(0, .5 - r.r / 900)})`; g.lineWidth = 2; g.beginPath(); g.arc(r.x, r.y, r.r, 0, 7); g.stroke(); }
+    while (rings.length && rings[0].r > 450) rings.shift();
+    for (const b of things) {
+      g.save(); g.translate(b.position.x, b.position.y); g.rotate(b.angle);
+      // a soft shadow, offset by gravity, sells the depth
+      g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 18 * U; g.shadowOffsetX = engine.gravity.x * 6 * U; g.shadowOffsetY = engine.gravity.y * 8 * U;
+      b.draw(b);
+      g.restore();
+    }
+    requestAnimationFrame(frame);
+  }
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const oldW = W; size(); if (Math.abs(W - oldW) > 120) build(); }, 200); });
+  size();
+  document.fonts.load('900 40px Overpass').finally(() => { build(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

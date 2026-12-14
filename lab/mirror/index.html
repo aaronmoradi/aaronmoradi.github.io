@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mirror · Aaron Moradi</title>
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=2" />
+<link rel="stylesheet" href="/lab/lab.css" />
+<style>
+  @font-face { font-family: "Overpass"; src: url("/departures/fonts/overpass.woff2") format("woff2-variations"); font-weight: 100 900; unicode-range: U+0000-00B6, U+00B8-FFFF; }
+  @font-face { font-family: "Overpass Mono"; src: url("/departures/fonts/overpass-mono-600.woff2") format("woff2"); }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .mono { font: 600 11px "Overpass Mono", monospace; letter-spacing: .16em; text-transform: uppercase; }
+  .top { position: fixed; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .hint { color: rgba(255, 255, 255, .6); text-shadow: 0 1px 8px #000; max-width: 32ch; line-height: 1.6; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .bar button { color: #fff; background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 8px 12px 7px; cursor: pointer; backdrop-filter: blur(8px); }
+  .bar button[aria-pressed="true"] { background: #fff; color: #000; }
+  .bar button:focus-visible, .card button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .card { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: radial-gradient(ellipse at center, rgba(0, 0, 0, .55), rgba(0, 0, 0, .88)); transition: opacity .5s; z-index: 5; }
+  .card.gone { opacity: 0; pointer-events: none; }
+  .card > div { max-width: 460px; text-align: center; }
+  .card h1 { margin: 0 0 12px; font: 900 clamp(44px, 9vw, 84px)/.95 "Overpass", sans-serif; letter-spacing: -.03em; }
+  .card p { margin: 0 0 22px; font: 400 17px/1.5 "Overpass", sans-serif; color: #d6d6d6; }
+  .card .row { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .card button { font: 700 16px "Overpass", sans-serif; border-radius: 999px; padding: 14px 24px 12px; cursor: pointer; border: 1px solid #fff; }
+  .card .go { background: #fff; color: #000; }
+  .card .alt { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .35); font-size: 14px; }
+  .card small { display: block; margin-top: 18px; color: #9a9a9a; font: 600 10.5px/1.7 "Overpass Mono", monospace; letter-spacing: .12em; text-transform: uppercase; }
+  .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(0, 0, 0, .75); border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 9px 16px 8px; opacity: 0; transition: opacity .4s; pointer-events: none; white-space: nowrap; }
+  .toast.on { opacity: 1; }
+  input.ghost { position: fixed; left: -9999px; opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A live mirror drawn in the words of Aaron Moradi's résumé."></canvas>
+<div class="top">
+  <div class="hint mono" id="hint">Mirror · you, drawn in Aaron's résumé<br>Type to write yourself in your own words</div>
+  <div class="bar mono" role="toolbar" aria-label="Mirror controls">
+    <button type="button" data-mode="color" aria-pressed="true">Color</button>
+    <button type="button" data-mode="ink" aria-pressed="false">Ink</button>
+    <button type="button" data-mode="neon" aria-pressed="false">Neon</button>
+    <button type="button" data-mode="heat" aria-pressed="false">Heat</button>
+    <button type="button" id="snap">Snapshot ⤓</button>
+    <button type="button" id="cam">Camera 📷</button>
+  </div>
+</div>
+<div class="card" id="card"><div>
+  <h1>Mirror</h1>
+  <p>Turn on your camera and you'll see yourself drawn live in the words of Aaron's résumé. Move, and the words catch fire.</p>
+  <div class="row">
+    <button type="button" class="go" id="go">Turn on the mirror 📷</button>
+    <button type="button" class="alt" id="nocam">No camera, show me Aaron instead</button>
+  </div>
+  <small>Your video stays on your device.<br>Nothing is recorded, uploaded or saved.</small>
+</div></div>
+<div class="toast mono" id="toast" role="status"></div>
+<input class="ghost" id="type" aria-label="Type your own words" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/liquid/">A · Liquid</a><a href="/lab/mirror/" aria-current="page">B · Mirror</a><a href="/lab/swarm/">C · Swarm</a><a href="/lab/gravity/">D · Gravity</a></nav>
+<script>
+(() => {
+  'use strict';
+  const RESUME = 'AARON MORADI · ASSISTANT CHIEF OF STAFF · XYZ · SANTA MONICA · LOS ANGELES · EXCEL MODELS · REVENUE FORECASTS · REGISTRAR PARTNERS · REAL ESTATE RESEARCH · PROPERTY TOURS · EMISSION REDUCTION PLAN · PHOTO & VIDEO · OFFICE CULTURE · DATA SCIENCE ANALYST INTERN · PLANETART · CALABASAS · PROPHET · STREAMLIT · FIVE-YEAR FORECASTS · CUSEHACKS · SYRACUSE UNIVERSITY · B.S. COMPUTER SCIENCE · CUM LAUDE · LONDON · INNOVATE ORANGE · DEAN\'S ADVISORY PANEL · PYTHON · C · HTML · JAVA · RACKET · HASKELL · ENGLISH · FARSI · SPANISH · DATA STRUCTURES · ALGORITHMS · OPERATING SYSTEMS · ARTIFICIAL INTELLIGENCE · NETWORK SECURITY · LINEAR ALGEBRA · AUTOMATA · LAX ⇄ SYR · ';
+  const cv = document.getElementById('c'), g = cv.getContext('2d');
+  const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
+  const mask = document.createElement('canvas'), mg = mask.getContext('2d');
+  const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+  const photo = new Image(); photo.src = '/assets/img/aaron-grad-900.jpg';
+  const toastEl = document.getElementById('toast');
+  const toast = (t) => { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.remove('on'), 2600); };
+
+  let W, H, dpr, cols, rows, cw, lh, fs, words = RESUME, mode = 'color', src = 'photo', stream = null;
+  let prevL = null, heat = null, lo = 0, hi = 1;
+
+  function layout() {
+    dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cv.width = mask.width = W * dpr; cv.height = mask.height = H * dpr;
+    fs = W < 600 ? 8 : W < 1100 ? 10 : 11;
+    mg.font = `600 ${fs * dpr}px "Overpass Mono", monospace`;
+    cw = mg.measureText('M').width / dpr; lh = fs * 1.08;
+    cols = Math.ceil(W / cw); rows = Math.ceil(H / lh);
+    tiny.width = cols; tiny.height = rows;
+    bc.width = Math.ceil(cv.width / 8); bc.height = Math.ceil(cv.height / 8);
+    prevL = new Float32Array(cols * rows); heat = new Float32Array(cols * rows);
+    paintMask();
+  }
+  function paintMask() {
+    mg.setTransform(1, 0, 0, 1, 0, 0);
+    mg.fillStyle = '#000'; mg.fillRect(0, 0, mask.width, mask.height);
+    mg.fillStyle = '#fff'; mg.textBaseline = 'top';
+    mg.font = `600 ${fs * dpr}px "Overpass Mono", monospace`;
+    const s = words.replace(/\s+/g, ' ');
+    let k = 0;
+    for (let r = 0; r < rows; r++) {
+      let line = '';
+      for (let c = 0; c < cols; c++) { line += s[k % s.length]; k++; }
+      // draw char by char across the row so the grid stays exact whatever the font's rounding
+      for (let c = 0; c < cols; c++) mg.fillText(line[c], c * cw * dpr, (r * lh + lh * .06) * dpr);
+    }
+  }
+
+  /* ---------- sources ---------- */
+  async function camOn() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      video.srcObject = stream; await video.play();
+      src = 'video'; document.getElementById('cam').setAttribute('aria-pressed', 'true');
+      toast('Mirror on · nothing leaves your device');
+      return true;
+    } catch (e) {
+      src = 'photo'; toast(e && e.name === 'NotAllowedError' ? 'Camera blocked, showing Aaron instead' : 'No camera found, showing Aaron instead');
+      return false;
+    }
+  }
+  function camOff() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null; video.srcObject = null; src = 'photo';
+    document.getElementById('cam').setAttribute('aria-pressed', 'false');
+  }
+  addEventListener('pagehide', camOff);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) { camOff(); toast('Camera paused'); } });
+
+  const card = document.getElementById('card');
+  document.getElementById('go').addEventListener('click', async () => { card.classList.add('gone'); await camOn(); });
+  document.getElementById('nocam').addEventListener('click', () => { card.classList.add('gone'); toast('Move your cursor over him'); });
+  document.getElementById('cam').addEventListener('click', () => { if (stream) { camOff(); toast('Camera off'); } else camOn(); });
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+    mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  document.getElementById('snap').addEventListener('click', () => {
+    g.save(); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.font = '600 12px "Overpass Mono", monospace'; g.fillStyle = 'rgba(255,255,255,.85)'; g.textAlign = 'right';
+    g.fillText('AARONMORADI.COM / MIRROR', W - 14, H - 14); g.restore();
+    cv.toBlob((b) => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'mirror.png';
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 500);
+    });
+    flash = 1; toast('Saved to your device');
+  });
+
+  /* ---------- type to become your own words ---------- */
+  const typeEl = document.getElementById('type');
+  let typed = '';
+  addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { typed = ''; words = RESUME; paintMask(); toast('Back to the résumé'); return; }
+    if (e.key === 'Backspace') typed = typed.slice(0, -1);
+    else if (e.key.length === 1) typed = (typed + e.key.toUpperCase()).slice(0, 40);
+    else return;
+    words = typed.trim() ? typed.trim() + ' · ' : RESUME; paintMask();
+  });
+  // phones: a tap on the hint opens the keyboard
+  document.getElementById('hint').addEventListener('click', () => typeEl.focus());
+  typeEl.addEventListener('input', () => { typed = typeEl.value.toUpperCase().slice(0, 40); words = typed.trim() ? typed.trim() + ' · ' : RESUME; paintMask(); });
+
+  /* ---------- pointer: a hand of light over the photo ---------- */
+  const ptr = { x: -1, y: -1, px: -1, py: -1 };
+  addEventListener('pointermove', (e) => { ptr.x = e.clientX / W; ptr.y = e.clientY / H; });
+
+  /* ---------- the frame ---------- */
+  const HEAT = [[0, 0, 0], [40, 0, 90], [150, 0, 140], [230, 40, 40], [255, 140, 0], [255, 230, 80], [255, 255, 255]];
+  const heatCol = (t) => { t = Math.max(0, Math.min(.9999, t)) * (HEAT.length - 1); const i = t | 0, f = t - i, a = HEAT[i], b = HEAT[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; };
+  let flash = 0, t0 = performance.now();
+  const bloom = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bc = document.createElement('canvas'), bg = bc.getContext('2d');
+  function drawSource() {
+    tg.save();
+    tg.fillStyle = '#000'; tg.fillRect(0, 0, cols, rows);
+    const cellAR = cw / lh;             // each tiny pixel is a cell, which is taller than wide
+    if (src === 'video' && video.readyState >= 2) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const s = Math.max(cols * cellAR / vw, rows / vh);   // cover, in cell units
+      const dw = vw * s / cellAR, dh = vh * s;
+      tg.translate(cols, 0); tg.scale(-1, 1);              // a mirror is mirrored
+      tg.drawImage(video, (cols - dw) / 2, (rows - dh) / 2, dw, dh);
+    } else if (photo.complete && photo.naturalWidth) {
+      const t = (performance.now() - t0) / 1000;
+      // crop to head, shoulders and both thumbs, breathing slowly
+      const ar = cols * cellAR / rows, z = 1 + .035 * Math.sin(t * .25);
+      const PW = photo.naturalWidth / 900;                 // crop numbers are in the 900px photo's pixels
+      let shw = Math.max(560, 420 / ar) * PW / z; shw = Math.min(shw, photo.naturalHeight * .9);
+      const sw = Math.min(photo.naturalWidth, shw * ar);
+      if (sw < shw * ar) shw = sw / ar;
+      const sx = Math.max(0, Math.min(photo.naturalWidth - sw, 440 * PW - sw / 2 + Math.sin(t * .17) * 6));
+      const sy = Math.max(0, Math.min(photo.naturalHeight - shw, 640 * PW - shw / 2));
+      const scale = Math.max(cols * cellAR / sw, rows / shw);
+      const dw = sw * scale / cellAR, dh = shw * scale;
+      tg.drawImage(photo, sx, sy, sw, shw, (cols - dw) / 2, (rows - dh) / 2, dw, dh);
+    }
+    tg.restore();
+  }
+  function frame() {
+    drawSource();
+    const img = tg.getImageData(0, 0, cols, rows), d = img.data, n = cols * rows;
+    // auto-levels from a quick histogram, so a dim room still reads
+    const hist = new Uint32Array(64);
+    for (let i = 0; i < n; i++) { const p = i * 4; hist[((.3 * d[p] + .59 * d[p + 1] + .11 * d[p + 2]) / 4.05) | 0]++; }
+    let acc = 0, l5 = 0, l97 = 63;
+    for (let b = 0; b < 64; b++) { acc += hist[b]; if (acc < n * .04) l5 = b; if (acc < n * .985) l97 = b; }
+    lo += ((l5 * 4.05) / 255 - lo) * .08; hi += ((Math.max(l97 + 1, l5 + 8) * 4.05) / 255 - hi) * .08;
+    const span = Math.max(.08, hi - lo);
+    const live = src === 'video';
+    const pcx = ptr.x * cols, pcy = ptr.y * rows, pmove = Math.hypot(ptr.x - ptr.px, ptr.y - ptr.py);
+    ptr.px = ptr.x; ptr.py = ptr.y;
+    const tt = performance.now() / 1000;
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      let r = d[p] / 255, gg = d[p + 1] / 255, b = d[p + 2] / 255;
+      let L = .3 * r + .59 * gg + .11 * b;
+      // motion: where the picture changes, the words catch fire
+      const dl = Math.abs(L - prevL[i]); prevL[i] = L;
+      if (live && dl > .07) heat[i] = Math.min(1, heat[i] + dl * 3);
+      if (!live && pmove > 0) {
+        const x = i % cols, y = (i / cols) | 0, dx = (x - pcx) * cw / lh, dy = y - pcy, dd = dx * dx + dy * dy;
+        if (dd < 30) heat[i] = Math.min(1, heat[i] + pmove * 22 * (1 - dd / 30));
+      }
+      heat[i] *= .9;
+      const Ln = Math.max(0, Math.min(1, (L - lo) / span));
+      const v = Math.pow(Ln, 1.15);
+      let R, G, B;
+      if (mode === 'color') {
+        const k = Ln / (L + .02);  // keep hue, stretch brightness, push saturation
+        R = r * k; G = gg * k; B = b * k;
+        const m = (R + G + B) / 3; R = m + (R - m) * 1.5; G = m + (G - m) * 1.5; B = m + (B - m) * 1.5;
+      } else if (mode === 'ink') { R = G = B = v; }
+      else if (mode === 'neon') {
+        // a little phosphor roll
+        const row = (i / cols) | 0, scan = .82 + .18 * Math.sin(row * .9 - tt * 6);
+        R = v * .25 * scan; G = v * scan; B = v * .45 * scan;
+      } else { const c = heatCol(v * .85 + heat[i] * .5); R = c[0] / 255; G = c[1] / 255; B = c[2] / 255; }
+      const h = heat[i];
+      if (mode !== 'heat' && h > .02) { R += h * 1.3; G += h * .55; B += h * .1; }
+      R += flash; G += flash; B += flash;
+      d[p] = Math.min(255, Math.max(0, R * 255)); d[p + 1] = Math.min(255, Math.max(0, G * 255)); d[p + 2] = Math.min(255, Math.max(0, B * 255));
+    }
+    flash *= .8; if (flash < .01) flash = 0;
+    tg.putImageData(img, 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low';
+    g.drawImage(tiny, 0, 0, cv.width, cv.height);
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(mask, 0, 0);
+    // text only covers part of each cell, so add the frame to itself once and let the bright words bloom
+    g.globalCompositeOperation = 'lighter';
+    g.drawImage(cv, 0, 0);
+    if (bloom) {
+      // cheap bloom: shrink the frame to an eighth and stretch it back, smoothing does the blur
+      bg.globalCompositeOperation = 'copy'; bg.drawImage(cv, 0, 0, bc.width, bc.height);
+      g.globalAlpha = .5; g.imageSmoothingQuality = 'high'; g.drawImage(bc, 0, 0, cv.width, cv.height); g.globalAlpha = 1;
+    }
+    g.globalCompositeOperation = 'source-over';
+    requestAnimationFrame(frame);
+  }
+  addEventListener('resize', () => { clearTimeout(layout.t); layout.t = setTimeout(layout, 150); });
+  document.fonts.load('600 11px "Overpass Mono"').finally(() => { layout(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>
