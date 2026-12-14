@@ -12,11 +12,26 @@
   @font-face { font-family: "Overpass Mono"; src: url("/departures/fonts/overpass-mono-600.woff2") format("woff2"); }
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #f2f0ff; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  .cap { position: fixed; left: 16px; right: 16px; bottom: 96px; text-align: center; pointer-events: none; transition: opacity .5s, transform .5s; }
-  .cap.out { opacity: 0; transform: translateY(10px); }
-  .cap small { display: block; font: 600 11px "Overpass Mono", monospace; letter-spacing: .3em; text-transform: uppercase; color: rgba(255, 255, 255, .5); margin-bottom: 8px; }
-  .cap span { font: 500 clamp(16px, 2vw, 22px)/1.35 "Overpass", sans-serif; color: rgba(242, 240, 255, .92); }
-  .cap a { pointer-events: auto; color: #fff; }
+  /* the fact panel: what a recruiter actually needs, next to the spectacle */
+  .info { position: fixed; left: 28px; bottom: 96px; width: min(430px, 36vw); max-height: calc(100vh - 190px); overflow: auto; padding: 22px 24px 20px;
+    background: rgba(12, 10, 22, .62); border: 1px solid rgba(255, 255, 255, .12); border-radius: 18px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    transition: opacity .45s, transform .45s; box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+  .info.out { opacity: 0; transform: translateY(12px); }
+  .info small { display: block; font: 600 11px "Overpass Mono", monospace; letter-spacing: .22em; text-transform: uppercase; color: var(--acc, #ffb35c); margin-bottom: 10px; }
+  .info h1, .info h2 { margin: 0; font: 900 clamp(22px, 2.3vw, 32px)/1.08 "Overpass", sans-serif; letter-spacing: -.01em; color: #fff; }
+  .info p { margin: 6px 0 0; font: 600 13px/1.4 "Overpass Mono", monospace; color: rgba(242, 240, 255, .62); }
+  .info ul { margin: 14px 0 0; padding: 0; list-style: none; }
+  .info li { position: relative; padding: 0 0 0 18px; margin: 0 0 9px; font: 400 15px/1.45 "Overpass", sans-serif; color: rgba(242, 240, 255, .9); }
+  .info li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--acc, #ffb35c); box-shadow: 0 0 10px var(--acc, #ffb35c); }
+  .info a { color: #fff; text-decoration-color: var(--acc, #ffb35c); text-underline-offset: 3px; font-weight: 700; }
+  .info .nav { display: flex; gap: 8px; margin-top: 14px; }
+  .info .nav button { font: 600 11px "Overpass Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; padding: 7px 12px 6px; cursor: pointer; }
+  .tools a { font: inherit; letter-spacing: inherit; color: #08060f; background: #f2f0ff; border-radius: 999px; padding: 8px 12px 7px; text-decoration: none; }
+  @media (max-width: 899px) {
+    .info { left: 10px; right: 10px; width: auto; bottom: 74px; max-height: 44vh; padding: 16px 16px 12px; border-radius: 14px; }
+    .info li { font-size: 14px; margin-bottom: 6px; }
+    .info .nav { display: none; }
+  }
   .top { position: fixed; top: 16px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: none;
     font: 600 11px "Overpass Mono", monospace; letter-spacing: .18em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
   .tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
@@ -26,25 +41,28 @@
   .dots button { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: rgba(255, 255, 255, .25); cursor: pointer; }
   .dots button[aria-current] { background: #fff; box-shadow: 0 0 10px #fff; }
   .help { margin-top: 8px; color: rgba(255, 255, 255, .38); letter-spacing: .12em; }
-  @media (max-width: 640px) { .help { display: none; } .dots { right: 8px; } }
+  @media (max-width: 640px) { .help { display: none; } }
+  @media (max-width: 899px) { .dots { display: none; } }
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="Thousands of particles that swarm into words, a portrait and shapes about Aaron Moradi"></canvas>
+<canvas id="c" aria-hidden="true"></canvas>
 <div class="top">
   <div>Swarm · <span id="n">1</span>/<span id="of">9</span><div class="help">Scroll · click = shockwave · hold = black hole · type anything</div></div>
-  <div class="tools"><button type="button" id="mic" aria-pressed="false">Make it dance 🎤</button><button type="button" id="tilt" hidden aria-pressed="false">Tilt 📱</button></div>
+  <div class="tools"><a href="/assets/AaronMoradiResume.pdf">Résumé PDF ⤓</a><button type="button" id="mic" aria-pressed="false">Make it dance 🎤</button><button type="button" id="tilt" hidden aria-pressed="false">Tilt 📱</button></div>
 </div>
 <div class="dots" id="dots"></div>
-<div class="cap" id="cap"><small id="capK"></small><span id="capT"></span></div>
-<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/liquid/">A · Liquid</a><a href="/lab/mirror/">B · Mirror</a><a href="/lab/swarm/" aria-current="page">C · Swarm</a><a href="/lab/gravity/">D · Gravity</a></nav>
+<aside class="info" id="info" aria-live="polite"><small id="iK"></small><h1 id="iT"></h1><p id="iS"></p><ul id="iB"></ul>
+  <div class="nav"><button type="button" id="prev">↑ Prev</button><button type="button" id="next">Next ↓</button></div></aside>
+<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/liquid/">A · Liquid</a><a href="/lab/mirror/">B · Mirror</a><a href="/lab/swarm/" aria-current="page">C · Swarm</a><a href="/lab/gravity/">D · Gravity</a><a href="/lab/sandstorm/">C×D · Sand</a></nav>
+<script src="/lab/facts.js"></script>
 <script>
 (() => {
   'use strict';
   const cv = document.getElementById('c');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const touch = matchMedia('(pointer: coarse)').matches;
-  let W, H, dpr, N = 0;
+  let W, H, dpr, N = 0, S = { x: 0, y: 0, w: 1, h: 1 };   // S: the stage the shapes live in, beside the fact panel
   // particle state, one slot per particle
   let X, Y, VX, VY, TX, TY, CR, CG, CB, TR, TG, TB, SZ, J;
 
@@ -52,17 +70,17 @@
      Scenes: each draws into a canvas the size of the screen. Lit pixels become
      targets; their colour comes from `paint` (or from the image itself).
      ====================================================================== */
-  const grad = (a, b) => (x) => hsl(a + (((b - a + 540) % 360) - 180) * x, .9, .62);
+  const grad = (a, b) => (x) => hsl(a + (((b - a + 540) % 360) - 180) * Math.max(0, Math.min(1, (x * W - S.x) / S.w)), .9, .62);
+  const F = window.AM_FACTS, byId = (id) => F.find((f) => f.id === id);
+  const fact = (f, extra = {}) => ({ ...f, paint: grad(f.hue[0], f.hue[1]), draw: f.chart ? (g) => chart(g) : (g) => text(g, f.shape, f.shape.length > 1 ? .8 : .9), ...extra });
   const SCENES = [
-    { k: 'Hello', t: 'Assistant Chief of Staff at XYZ. Born and raised in Los Angeles.', paint: grad(36, 330), draw: (g) => text(g, ['AARON', 'MORADI'], .8) },
-    { k: 'That\'s me', t: 'Syracuse University, May 2025. Thumbs up, obviously.', photo: true },
-    { k: 'Home', t: 'Los Angeles. Every road out of town still leads back here.', paint: grad(300, 40), draw: (g) => { palm(g, W * .5 + Math.min(W, H) * .2, H * .5, Math.min(W, H) * .46); text(g, ['LA'], 1.15, H * .46, W * .5 - Math.min(W, H) * .22); } },
-    { k: 'The route', t: 'LAX ⇄ SYR · 2,332 miles, there and back.', paint: grad(200, 265), draw: (g) => { plane(g, W / 2, H * .38, Math.min(W, H) * .3); text(g, ['LAX — SYR'], .24, H * .72); } },
-    { k: 'Syracuse', t: 'B.S. Computer Science, cum laude · minor in Engineering & Computer Science Management.', paint: grad(18, 34), draw: (g) => text(g, ["SYR '25"], .9) },
-    { k: 'Courtside', t: 'Basketball, playing and watching. Purple and gold forever.', paint: (x, y) => (y < .5 ? hsl(275, .75, .55) : hsl(45, .95, .58)), draw: (g) => ball(g, W / 2, H * .45, Math.min(W, H) * .3) },
-    { k: 'Now', t: 'Santa Monica, since October 2025.', paint: grad(150, 205), draw: (g) => text(g, ['XYZ'], .9) },
-    { k: 'Your turn', t: 'Type anything. Hold the mouse down to make a black hole.', paint: (x, y) => hsl(200 + 140 * Math.hypot(x - .5, y - .5) * 2, .85, .6), galaxy: true },
-    { k: 'Say hi', t: '<a href="/#pass">Send a boarding pass</a> · <a href="/resume/">Résumé</a> · <a href="/">Main site</a>', paint: grad(300, 45), draw: (g) => text(g, ['SAY HI'], .9) },
+    fact(byId('hello')),
+    { k: 'That’s me', title: 'Hi, I’m Aaron', sub: 'Syracuse University · Class of 2025', hue: [25, 215], photo: true,
+      bullets: ['Grew up in Los Angeles; studied in Syracuse and London', 'Now in Santa Monica, working where finance, partnerships and operations meet', 'Scroll on for the details, or grab the résumé up top'] },
+    fact(byId('xyz')), fact(byId('planetart')), fact(byId('syracuse')), fact(byId('lead')), fact(byId('tools')),
+    { k: 'Intermission', title: 'Your turn', sub: 'A break from the facts', hue: [200, 340], galaxy: true, paint: (x, y) => hsl(200 + 140 * Math.hypot(x - .5, y - .5) * 2, .85, .6),
+      bullets: ['Type anything and the swarm spells it', 'Hold the mouse down for a black hole; let go for a supernova', 'Tap for a shockwave'] },
+    fact(byId('contact')),
   ];
   function hsl(h, s, l) {
     h = ((h % 360) + 360) % 360 / 360;
@@ -73,43 +91,25 @@
 
   function text(g, lines, scale, cy, cx) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    let size = Math.min(H * .34 * scale * (lines.length > 1 ? .78 : 1), 420);
+    let size = Math.min(S.h * .42 * scale * (lines.length > 1 ? .78 : 1), 420);
     g.font = `900 ${size}px Overpass, sans-serif`;
     const widest = Math.max(...lines.map((l) => g.measureText(l).width));
-    const room = cx ? W * .4 : W * .86;
+    const room = S.w * .9;
     if (widest > room) { size *= room / widest; g.font = `900 ${size}px Overpass, sans-serif`; }
-    const mid = cy ?? H * .44;
-    lines.forEach((l, i) => g.fillText(l, cx ?? W / 2, mid + (i - (lines.length - 1) / 2) * size * .95));
+    const mid = cy ?? S.y + S.h * .5;
+    lines.forEach((l, i) => g.fillText(l, cx ?? S.x + S.w / 2, mid + (i - (lines.length - 1) / 2) * size * .95));
   }
-  function plane(g, x, y, s) {
-    g.save(); g.translate(x, y); g.rotate(-.35); g.scale(s / 22, s / 22);
-    g.beginPath(); g.moveTo(22, 0); g.lineTo(14, -3); g.lineTo(3, -3); g.lineTo(-6, -19); g.lineTo(-11, -19); g.lineTo(-5, -3);
-    g.lineTo(-15, -3); g.lineTo(-19, -9); g.lineTo(-22, -9); g.lineTo(-20, 0); g.lineTo(-22, 9); g.lineTo(-19, 9); g.lineTo(-15, 3);
-    g.lineTo(-5, 3); g.lineTo(-11, 19); g.lineTo(-6, 19); g.lineTo(3, 3); g.lineTo(14, 3); g.closePath(); g.fill(); g.restore();
-  }
-  function ball(g, x, y, r) {
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.globalCompositeOperation = 'destination-out'; g.lineWidth = r * .07;
-    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke();
-    g.beginPath(); g.arc(x - r * 1.25, y, r * .95, -.85, .85); g.stroke();
-    g.beginPath(); g.arc(x + r * 1.25, y, r * .95, Math.PI - .85, Math.PI + .85); g.stroke();
-    g.globalCompositeOperation = 'source-over';
-  }
-  function palm(g, x, y, s) {
-    // a gently curved trunk...
-    g.beginPath(); g.moveTo(x - s * .04, y + s * .55);
-    g.quadraticCurveTo(x - s * .02, y, x + s * .06, y - s * .38);
-    g.lineTo(x + s * .1, y - s * .36);
-    g.quadraticCurveTo(x + s * .04, y, x + s * .05, y + s * .55); g.closePath(); g.fill();
-    // ...and fronds arcing out from the crown
-    const cx = x + s * .08, cy = y - s * .38;
-    [-2.7, -2.25, -1.8, -1.25, -.75, -.3, .2].forEach((a, i) => {
-      const len = s * (.32 + (i % 2) * .06), ex = cx + Math.cos(a) * len, ey = cy + Math.sin(a) * len * .7 + len * .25;
-      g.beginPath(); g.moveTo(cx, cy);
-      g.quadraticCurveTo(cx + Math.cos(a - .35) * len * .6, cy + Math.sin(a - .35) * len * .6 - s * .06, ex, ey);
-      g.quadraticCurveTo(cx + Math.cos(a + .35) * len * .55, cy + Math.sin(a + .35) * len * .55 - s * .02, cx, cy);
-      g.fill();
-    });
+  function chart(g) {
+    // a forecast: bars of history, then a rising line into the future
+    const w = Math.min(S.w * .86, S.h * 1.5), h = Math.min(S.h * .7, w * .62), x0 = S.x + (S.w - w) / 2, y0 = S.y + (S.h + h) / 2;
+    const lw = Math.max(3, h * .022);
+    g.fillRect(x0, y0 - lw, w, lw); g.fillRect(x0, y0 - h, lw, h);
+    const vals = [.22, .3, .27, .38, .44, .41, .52], bw = w * .55 / vals.length;
+    vals.forEach((v, i) => g.fillRect(x0 + w * .05 + i * bw * 1.0 + bw * .15, y0 - lw - v * h * .9, bw * .7, v * h * .9));
+    g.lineWidth = lw * 1.4; g.setLineDash([lw * 3, lw * 2.2]);
+    g.beginPath(); const sx = x0 + w * .05 + (vals.length - .5) * bw, sy = y0 - .52 * h * .9;
+    g.moveTo(sx, sy); g.bezierCurveTo(sx + w * .15, sy - h * .05, sx + w * .25, y0 - h * .8, x0 + w * .97, y0 - h * .95); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.arc(x0 + w * .97, y0 - h * .95, lw * 3.2, 0, 7); g.fill();
   }
 
   let photo = null;
@@ -122,17 +122,17 @@
     const out = [];
     if (scene.galaxy) {
       // three spiral arms, coloured by distance from the core
-      const R = Math.min(W, H) * .42;
+      const R = Math.min(S.w, S.h / .62) * .46, gcx = S.x + S.w / 2, gcy = S.y + S.h / 2;
       for (let i = 0; i < N; i++) {
         const t = Math.pow(Math.random(), .6), arm = i % 3, a = arm * 2.094 + t * 5.5 + (Math.random() - .5) * .5 * (1 - t * .5);
-        const r = t * R, x = W / 2 + Math.cos(a) * r, y = H * .45 + Math.sin(a) * r * .62;
+        const r = t * R, x = gcx + Math.cos(a) * r, y = gcy + Math.sin(a) * r * .62;
         out.push([x, y, ...scene.paint(x / W, y / H)]);
       }
       return out;
     }
     if (scene.photo) {
       if (!photo) return sample(SCENES[0]);
-      const bh = H * .74, bw = Math.min(W * .9, bh * .9), bx = (W - bw) / 2, by = H * .07;
+      const bh = S.h * .98, bw = Math.min(S.w * .92, bh * .9), bx = S.x + (S.w - bw) / 2, by = S.y + (S.h - bh) / 2;
       // tight on head and shoulders so the face is big enough to read in dots
       const sw = photo.width * .36, sh = sw * bh / bw;
       g.drawImage(photo, photo.width * .31, photo.height * .255, sw, sh, bx, by, bw, bh);
@@ -142,7 +142,7 @@
       for (let y = by; y < by + bh; y += ps) for (let x0 = bx; x0 < bx + bw; x0 += ps) {
         const x = x0 | 0; y |= 0;
         // an oval vignette so the portrait floats instead of sitting in a box
-        const ex = (x - W / 2) / (bw / 2), ey = (y - (by + bh / 2)) / (bh / 2);
+        const ex = (x - (bx + bw / 2)) / (bw / 2), ey = (y - (by + bh / 2)) / (bh / 2);
         if (ex * ex + ey * ey > .95 + Math.random() * .1) continue;
         const i = (y * W + x) * 4;
         // the pale sky behind would drown the face, so the brightest areas are dimmed
@@ -178,6 +178,8 @@
   function layout() {
     dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
     cv.width = W * dpr; cv.height = H * dpr;
+    if (W >= 900) { const pw = Math.min(430, W * .36) + 28; S = { x: pw + 30, y: 70, w: W - pw - 30 - 56, h: H - 70 - 100 }; }
+    else S = { x: 8, y: 70, w: W - 16, h: Math.max(160, H * .52 - 70) };
     const n = reduce ? 3000 : glr ? (touch || W < 700 ? 9000 : 18000) : (touch ? 2500 : 5000);
     if (n !== N) alloc(n);
     if (glr) glr.resize();
@@ -198,13 +200,20 @@
     setTargets(sample(SCENES[cur]));
     document.getElementById('n').textContent = cur + 1;
     [...document.getElementById('dots').children].forEach((b, k) => b.toggleAttribute('aria-current', k === cur));
-    caption(SCENES[cur].k, SCENES[cur].t, quiet);
+    caption(SCENES[cur], quiet);
   }
-  function caption(k, t, quiet) {
-    const cap = document.getElementById('cap');
-    cap.classList.add('out');
+  function caption(sc, quiet) {
+    const box = document.getElementById('info');
+    box.classList.add('out');
     clearTimeout(caption.t);
-    caption.t = setTimeout(() => { document.getElementById('capK').textContent = k; document.getElementById('capT').innerHTML = t; cap.classList.remove('out'); }, quiet ? 0 : 350);
+    caption.t = setTimeout(() => {
+      const [r, g, b] = hsl(sc.hue ? sc.hue[0] : 30, .95, .66);
+      box.style.setProperty('--acc', `rgb(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0})`);
+      document.getElementById('iK').textContent = sc.k; document.getElementById('iT').textContent = sc.title;
+      document.getElementById('iS').textContent = sc.sub || '';
+      document.getElementById('iB').innerHTML = (sc.bullets || []).map((x) => `<li>${x}</li>`).join('');
+      box.scrollTop = 0; box.classList.remove('out');
+    }, quiet ? 0 : 350);
   }
   function shock(x, y, power, radius = 1e9) {
     for (let i = 0; i < N; i++) {
@@ -221,7 +230,7 @@
     const holeOn = down && performance.now() - downAt > 220;
     hole += ((holeOn ? 1 : 0) - hole) * .08;
     const kick = energy * 3.2;
-    const cx = W / 2, cy = H * .45;
+    const cx = S.x + S.w / 2, cy = S.y + S.h / 2;
     for (let i = 0; i < N; i++) {
       let tx = TX[i], ty = TY[i];
       if (galaxy) {   // the galaxy turns: inner stars faster than outer ones
@@ -323,14 +332,17 @@
   });
   let wheelLock = 0;
   addEventListener('wheel', (e) => {
+    const box = document.getElementById('info');
+    if (box.contains(e.target) && box.scrollHeight > box.clientHeight + 2) return;
     const now = performance.now(); if (now - wheelLock < 900 || Math.abs(e.deltaY) < 8) return;
     wheelLock = now; shock(W / 2, H / 2, 9); go(cur + (e.deltaY > 0 ? 1 : -1));
   }, { passive: true });
   let ty0 = null;
-  addEventListener('touchstart', (e) => { ty0 = e.touches[0].clientY; }, { passive: true });
+  addEventListener('touchstart', (e) => { ty0 = document.getElementById('info').contains(e.target) ? null : e.touches[0].clientY; }, { passive: true });
   addEventListener('touchend', (e) => { if (ty0 === null) return; const dy = ty0 - e.changedTouches[0].clientY; if (Math.abs(dy) > 50) { down = false; shock(W / 2, H / 2, 9); go(cur + (dy > 0 ? 1 : -1)); } ty0 = null; });
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('a, button')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); shock(W / 2, H / 2, 9); go(cur + 1); return; }
     if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); shock(W / 2, H / 2, 9); go(cur - 1); return; }
     if (e.key === 'Escape') { go(cur); return; }
@@ -341,7 +353,7 @@
     const words = typed.trim().split(/\s+/), lines = typed.length > 7 && words.length > 1 ? [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')] : [typed || ' '];
     const pts = sample({ paint: (x, y) => hsl(x * 300 + y * 60, .9, .62), draw: (g) => text(g, lines, lines.length > 1 ? .75 : .9) });
     if (pts.length) setTargets(pts);
-    caption('Your words', 'Esc or scroll to go back.', true);
+    caption({ k: 'Your words', title: typed.trim() || '…', sub: 'Esc or scroll to go back', hue: [300, 0], bullets: [] }, true);
   });
 
   /* mic: the swarm dances to whatever the visitor is playing */
@@ -354,8 +366,8 @@
       const actx = new AudioContext(), src = actx.createMediaStreamSource(stream), a = actx.createAnalyser();
       a.fftSize = 512; src.connect(a); fbuf = new Uint8Array(a.frequencyBinCount);
       an = { ctx: actx, a, stream }; b.setAttribute('aria-pressed', 'true');
-      caption('Make it dance', 'Play some music near your mic. Nothing is recorded or sent anywhere.', true);
-    } catch { caption('Make it dance', 'No mic access, so the swarm stays quiet.', true); }
+      caption({ k: 'Make it dance', title: 'Play some music', sub: 'Nothing is recorded or sent anywhere', hue: [300, 0], bullets: ['Scroll to keep going through the facts while it dances'] }, true);
+    } catch { caption({ k: 'Make it dance', title: 'No mic access', sub: 'The swarm stays quiet', hue: [300, 0], bullets: [] }, true); }
   });
   function readMic() {
     if (!an) return;
@@ -378,6 +390,8 @@
     });
   }
 
+  document.getElementById('prev').onclick = () => { shock(S.x + S.w / 2, S.y + S.h / 2, 9); go(cur - 1); };
+  document.getElementById('next').onclick = () => { shock(S.x + S.w / 2, S.y + S.h / 2, 9); go(cur + 1); };
   const dots = document.getElementById('dots');
   SCENES.forEach((s, i) => { const b = document.createElement('button'); b.setAttribute('aria-label', s.k); b.onclick = () => { shock(W / 2, H / 2, 9); go(i); }; dots.appendChild(b); });
   document.getElementById('of').textContent = SCENES.length;

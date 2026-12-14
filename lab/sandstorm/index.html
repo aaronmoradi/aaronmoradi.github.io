@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sandstorm · Aaron Moradi</title>
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=2" />
+<link rel="stylesheet" href="/lab/lab.css" />
+<style>
+  @font-face { font-family: "Overpass"; src: url("/departures/fonts/overpass.woff2") format("woff2-variations"); font-weight: 100 900; unicode-range: U+0000-00B6, U+00B8-FFFF; }
+  @font-face { font-family: "Overpass Mono"; src: url("/departures/fonts/overpass-mono-600.woff2") format("woff2"); }
+  html, body { margin: 0; height: 100%; background: #07060c; color: #f2f0ff; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #cards { touch-action: none; }
+  #dust { pointer-events: none; mix-blend-mode: screen; }
+  .mono { font: 600 11px "Overpass Mono", monospace; letter-spacing: .16em; text-transform: uppercase; }
+  .top { position: fixed; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; pointer-events: none; z-index: 3; }
+  .top > * { pointer-events: auto; }
+  .hint { color: rgba(255, 255, 255, .5); line-height: 1.6; max-width: 40ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .bar button, .bar a { font: inherit; letter-spacing: inherit; text-transform: inherit; color: #fff; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 8px 12px 7px; cursor: pointer; text-decoration: none; }
+  .bar a { background: #f2f0ff; color: #08060f; border-color: #f2f0ff; }
+  .bar button[aria-pressed="true"] { background: #ffb35c; color: #120a00; border-color: #ffb35c; }
+  .bar [hidden] { display: none; }
+  .info { position: fixed; right: 20px; top: 66px; width: min(380px, 32vw); max-height: calc(100vh - 230px); overflow: auto; padding: 20px 22px 16px; z-index: 3;
+    background: rgba(14, 11, 26, .72); border: 1px solid rgba(255, 255, 255, .13); border-radius: 18px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .5); transition: opacity .4s, transform .4s; }
+  .info.out { opacity: 0; transform: translateY(-10px); pointer-events: none; }
+  .info small { display: block; font: 600 11px "Overpass Mono", monospace; letter-spacing: .22em; text-transform: uppercase; color: var(--acc, #ffb35c); margin-bottom: 8px; padding-right: 30px; }
+  .info h1 { margin: 0; font: 900 clamp(21px, 2vw, 28px)/1.1 "Overpass", sans-serif; color: #fff; }
+  .info p { margin: 6px 0 0; font: 600 12.5px/1.4 "Overpass Mono", monospace; color: rgba(242, 240, 255, .62); }
+  .info ul { margin: 12px 0 0; padding: 0; list-style: none; }
+  .info li { position: relative; padding-left: 17px; margin: 0 0 8px; font: 400 14.5px/1.45 "Overpass", sans-serif; color: rgba(242, 240, 255, .9); }
+  .info li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--acc, #ffb35c); box-shadow: 0 0 10px var(--acc, #ffb35c); }
+  .info a { color: #fff; font-weight: 700; text-decoration-color: var(--acc, #ffb35c); text-underline-offset: 3px; }
+  .info .x { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .2); background: none; color: #fff; font: 16px/1 sans-serif; cursor: pointer; }
+  @media (max-width: 760px) {
+    .hint { display: none; }
+    .bar { justify-content: flex-start; }
+    .info { left: 10px; right: 10px; width: auto; top: auto; bottom: 70px; max-height: 48vh; padding: 16px 16px 10px; }
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="cards" aria-hidden="true"></canvas>
+<canvas id="dust" aria-hidden="true"></canvas>
+<div class="sr"><h2>Aaron Moradi</h2><p>Assistant Chief of Staff at XYZ in Santa Monica. B.S. Computer Science, cum laude, Syracuse University, 2025.</p><p><a href="/resume/">Résumé</a></p></div>
+<div class="top">
+  <div class="hint mono">Sandstorm · tap a card to read it · drag to throw<br>Space drops the swarm as sand</div>
+  <div class="bar mono" role="toolbar" aria-label="Controls">
+    <button type="button" id="drop" aria-pressed="false">Drop the swarm ⬇</button>
+    <button type="button" id="flip" aria-pressed="false">Flip ⇅</button>
+    <button type="button" id="tilt" aria-pressed="false" hidden>Tilt 📱</button>
+    <button type="button" id="reset">Reset</button>
+    <a href="/assets/AaronMoradiResume.pdf">Résumé PDF ⤓</a>
+  </div>
+</div>
+<aside class="info out" id="info" aria-live="polite"><button type="button" class="x" id="close" aria-label="Close">×</button><small id="iK"></small><h1 id="iT"></h1><p id="iS"></p><ul id="iB"></ul></aside>
+<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/liquid/">A · Liquid</a><a href="/lab/mirror/">B · Mirror</a><a href="/lab/swarm/">C · Swarm</a><a href="/lab/gravity/">D · Gravity</a><a href="/lab/sandstorm/" aria-current="page">C×D · Sand</a></nav>
+<script src="/lab/facts.js"></script>
+<script src="/lab/gravity/matter.min.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { Engine, Bodies, Body, Composite, Mouse, MouseConstraint, Query } = Matter;
+  const FACTS = window.AM_FACTS;
+  const cc = document.getElementById('cards'), g = cc.getContext('2d');
+  const dc = document.getElementById('dust');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const FLOOR = 66;
+  let W, H, dpr, U;
+
+  function hsl(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+    return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+  }
+  const css = ([r, gg, b]) => `rgb(${r * 255 | 0},${gg * 255 | 0},${b * 255 | 0})`;
+
+  /* ======================================================================
+     Cards: the résumé, as solid things you can throw (matter.js)
+     ====================================================================== */
+  const engine = Engine.create({ positionIterations: 10, velocityIterations: 8 });
+  const WALL = 0x0002;
+  let walls = [];
+  const cards = [];
+  function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function addCard(f, x, y) {
+    const w = 290 * U, h = 104 * U;
+    const b = Bodies.rectangle(x, y, w, h, { chamfer: { radius: 14 * U }, restitution: .1, friction: .6, density: .0015 });
+    b.fact = f; b.w = w; b.h = h; b.acc = css(hsl(f.hue[0], .9, .6));
+    b.collisionFilter.mask = ~WALL; b.entering = true;
+    cards.push(b); Composite.add(engine.world, b);
+  }
+  function addBall(x, y) {
+    const r = 40 * U, b = Bodies.circle(x, y, r, { restitution: .8, friction: .05, density: .0009 });
+    b.ball = true; b.r = r; b.collisionFilter.mask = ~WALL; b.entering = true;
+    cards.push(b); Composite.add(engine.world, b);
+  }
+  function drawCard(b) {
+    g.save(); g.translate(b.position.x, b.position.y); g.rotate(b.angle);
+    if (b.ball) {
+      g.fillStyle = '#e8762b'; g.beginPath(); g.arc(0, 0, b.r, 0, 7); g.fill();
+      g.strokeStyle = '#1b1b1b'; g.lineWidth = 2.4 * U; const r = b.r;
+      g.beginPath(); g.moveTo(-r, 0); g.lineTo(r, 0); g.moveTo(0, -r); g.lineTo(0, r); g.stroke();
+      g.beginPath(); g.arc(-r * 1.25, 0, r * .9, -.95, .95); g.stroke(); g.beginPath(); g.arc(r * 1.25, 0, r * .9, Math.PI - .95, Math.PI + .95); g.stroke();
+      g.restore(); return;
+    }
+    const { w, h, fact: f } = b;
+    g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 20 * U; g.shadowOffsetY = 8 * U * Math.sign(engine.gravity.y || 1);
+    g.fillStyle = '#f4f1ea'; rr(-w / 2, -h / 2, w, h, 14 * U); g.fill();
+    g.shadowColor = 'transparent';
+    if (b === selected) { g.strokeStyle = b.acc; g.lineWidth = 4 * U; rr(-w / 2 - 3 * U, -h / 2 - 3 * U, w + 6 * U, h + 6 * U, 16 * U); g.stroke(); }
+    g.fillStyle = b.acc; g.fillRect(-w / 2, -h / 2 + 14 * U, 8 * U, h - 28 * U);
+    const x0 = -w / 2 + 24 * U;
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillStyle = '#6b6f76'; g.font = `600 ${11 * U}px "Overpass Mono", monospace`; g.fillText(f.k.toUpperCase(), x0, -h / 2 + 27 * U);
+    g.fillStyle = '#111'; let ts = 24; g.font = `900 ${ts * U}px Overpass, sans-serif`;
+    while (g.measureText(f.title).width > w - 46 * U && ts > 14) { ts--; g.font = `900 ${ts * U}px Overpass, sans-serif`; }
+    g.fillText(f.title, x0, -h / 2 + 60 * U);
+    g.fillStyle = '#4a4d53'; let ss = 13.5; g.font = `500 ${ss * U}px Overpass, sans-serif`;
+    while (g.measureText(f.sub).width > w - 46 * U && ss > 9) { ss -= .5; g.font = `500 ${ss * U}px Overpass, sans-serif`; }
+    g.fillText(f.sub, x0, -h / 2 + 84 * U);
+    g.fillStyle = b.acc; g.font = `900 ${16 * U}px Overpass, sans-serif`; g.textAlign = 'right'; g.fillText('+', w / 2 - 14 * U, -h / 2 + 26 * U);
+    g.restore();
+  }
+
+  /* ======================================================================
+     Dust: thousands of particles. Swarming, they follow targets; dropped,
+     they fall as sand on a grid and pile up on the cards.
+     ====================================================================== */
+  let N = 0, C = 3, GW, GH, occ, solid, solidOf;
+  let X, Y, VX, VY, TX, TY, CR, CG, CB, TR, TG, TB, MODE, GI, ORDER;
+  let dropped = false, gX = 0, gY = 1, flipped = false, tilting = false;
+  let S = { x: 0, y: 0, w: 1, h: 1 };
+
+  function stage() {
+    if (W > 760) { const pw = Math.min(380, W * .32) + 40; S = { x: 30, y: 70, w: W - pw - 60, h: Math.min(H * .42, H - FLOOR - 300 * U) }; }
+    else S = { x: 10, y: 96, w: W - 20, h: H * .3 };
+    S.h = Math.max(120, S.h);
+  }
+  function sampleText(lines) {
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const o = off.getContext('2d', { willReadFrequently: true });
+    o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    let size = Math.min(S.h * .46 * (lines.length > 1 ? .9 : 1.4), 380);
+    o.font = `900 ${size}px Overpass, sans-serif`;
+    const widest = Math.max(...lines.map((l) => o.measureText(l).width));
+    if (widest > S.w * .92) { size *= S.w * .92 / widest; o.font = `900 ${size}px Overpass, sans-serif`; }
+    lines.forEach((l, i) => o.fillText(l, S.x + S.w / 2, S.y + S.h / 2 + (i - (lines.length - 1) / 2) * size * .95));
+    const d = o.getImageData(0, 0, W, H).data, pts = [], st = Math.max(2, Math.round(Math.sqrt(W * H / (N * 5))));
+    for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) if (d[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
+    return pts;
+  }
+  let shapeHue = [36, 330];
+  function form(lines, hue) {
+    shapeHue = hue;
+    const pts = sampleText(lines);
+    if (!pts.length) return;
+    for (let i = 0; i < N; i++) {
+      const p = pts[(Math.random() * pts.length) | 0];
+      TX[i] = p[0] + (Math.random() - .5) * 1.5; TY[i] = p[1] + (Math.random() - .5) * 1.5;
+      const t = Math.max(0, Math.min(1, (p[0] - S.x) / S.w));
+      const [r, gg, b] = hsl(hue[0] + (((hue[1] - hue[0] + 540) % 360) - 180) * t, .9, .62);
+      TR[i] = r; TG[i] = gg; TB[i] = b;
+    }
+  }
+  function alloc() {
+    N = reduce ? 2500 : (touch || W < 760) ? 5000 : 9000;
+    [X, Y, VX, VY, TX, TY, CR, CG, CB, TR, TG, TB] = Array.from({ length: 12 }, () => new Float32Array(N));
+    MODE = new Uint8Array(N); GI = new Int32Array(N); ORDER = new Uint32Array(N);
+    for (let i = 0; i < N; i++) { X[i] = Math.random() * W; Y[i] = -Math.random() * H * .5; CR[i] = CG[i] = CB[i] = .5; ORDER[i] = i; }
+    for (let i = N - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [ORDER[i], ORDER[j]] = [ORDER[j], ORDER[i]]; }
+  }
+  function grid() {
+    C = W < 760 ? 3 : 3;
+    GW = Math.ceil(W / C); GH = Math.ceil((H - FLOOR) / C);
+    occ = new Int32Array(GW * GH); solid = new Uint8Array(GW * GH); solidOf = new Uint8Array(GW * GH);
+    for (let i = 0; i < N; i++) MODE[i] = 0;
+  }
+
+  // paint every card into the solid grid; sand caught inside a moving card gets thrown out of it
+  function rasterize() {
+    solid.fill(0);
+    cards.forEach((b, ci) => {
+      const v = b.vertices, minX = Math.max(0, (b.bounds.min.x / C) | 0), maxX = Math.min(GW - 1, (b.bounds.max.x / C) | 0);
+      const minY = Math.max(0, (b.bounds.min.y / C) | 0), maxY = Math.min(GH - 1, (b.bounds.max.y / C) | 0);
+      for (let gy = minY; gy <= maxY; gy++) for (let gx = minX; gx <= maxX; gx++) {
+        const px = gx * C + C / 2, py = gy * C + C / 2;
+        let inside;
+        if (b.ball) inside = (px - b.position.x) ** 2 + (py - b.position.y) ** 2 < b.r * b.r;
+        else { inside = true; for (let k = 0, n = v.length; k < n; k++) { const a = v[k], c = v[(k + 1) % n]; if ((c.x - a.x) * (py - a.y) - (c.y - a.y) * (px - a.x) < 0) { inside = false; break; } } }
+        if (!inside) continue;
+        const gi = gy * GW + gx; solid[gi] = 1; solidOf[gi] = ci;
+        const o = occ[gi];
+        if (o) {
+          const i = o - 1; occ[gi] = 0; MODE[i] = 0;
+          const dx = px - b.position.x, dy = py - b.position.y, d = Math.hypot(dx, dy) + .1;
+          VX[i] = b.velocity.x * 1.1 + dx / d * 2.5 + (Math.random() - .5) * 2; VY[i] = b.velocity.y * 1.1 + dy / d * 2.5 - Math.random() * 2;
+        }
+      }
+    });
+  }
+  const inGrid = (x, y) => x >= 0 && y >= 0 && x < W && y < H - FLOOR;
+  function cellAt(x, y) { return ((y / C) | 0) * GW + ((x / C) | 0); }
+  function free(x, y) { if (!inGrid(x, y)) return false; const c = cellAt(x, y); return !solid[c] && !occ[c]; }
+  function settle(i, x, y) {
+    x = Math.max(0, Math.min(W - .01, x)); y = Math.max(0, Math.min(H - FLOOR - .01, y));
+    const c = cellAt(x, y);
+    if (solid[c] || occ[c]) return false;
+    MODE[i] = 1; GI[i] = c; occ[c] = i + 1; VX[i] = VY[i] = 0;
+    X[i] = (c % GW) * C + C / 2; Y[i] = ((c / GW) | 0) * C + C / 2;
+    return true;
+  }
+  function unsettle(i) { if (MODE[i] === 1) { occ[GI[i]] = 0; MODE[i] = 0; } }
+
+  let mx = -1e5, my = -1e5, pmx = -1e5, pmy = -1e5;
+  function step() {
+    rasterize();
+    const ps = Math.hypot(mx - pmx, my - pmy); pmx = mx; pmy = my;
+    // gravity, quantised to the grid's eight directions for the sand rules
+    const ang = Math.atan2(gY, gX), q = Math.round(ang / (Math.PI / 4));
+    const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1], k0 = ((q % 8) + 8) % 8;
+    const mainX = DX[k0], mainY = DY[k0], l = (k0 + 1) % 8, r = (k0 + 7) % 8;
+    const gMag = Math.hypot(gX, gY);
+    for (let n = 0; n < N; n++) {
+      const i = ORDER[n];
+      if (MODE[i] === 1) {
+        if (!dropped) { unsettle(i); VY[i] = -2 - Math.random() * 3; continue; }
+        // the pointer, moving fast, brushes sand loose
+        const ddx = X[i] - mx, ddy = Y[i] - my;
+        if (ps > 6 && ddx * ddx + ddy * ddy < 900 * U) { unsettle(i); VX[i] = (mx - pmx) * .6 + (Math.random() - .5) * 2; VY[i] = (my - pmy) * .6 - Math.random() * 2; continue; }
+        if (gMag < .05) { unsettle(i); VX[i] = (Math.random() - .5) * .6; VY[i] = (Math.random() - .5) * .6; continue; }   // zero-g: lift off
+        const c = GI[i], cx = c % GW, cy = (c / GW) | 0;
+        const tryMove = (dx, dy) => {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) return false;
+          const nc = ny * GW + nx; if (solid[nc] || occ[nc]) return false;
+          occ[c] = 0; occ[nc] = i + 1; GI[i] = nc; X[i] = nx * C + C / 2; Y[i] = ny * C + C / 2; return true;
+        };
+        if (!tryMove(mainX, mainY)) { const first = Math.random() < .5; if (!tryMove(first ? DX[l] : DX[r], first ? DY[l] : DY[r])) tryMove(first ? DX[r] : DX[l], first ? DY[r] : DY[l]); }
+        continue;
+      }
+      // flying
+      if (!dropped) {
+        let ax = (TX[i] - X[i]) * .02, ay = (TY[i] - Y[i]) * .02;
+        const dx = X[i] - mx, dy = Y[i] - my, d = Math.hypot(dx, dy) + .01;
+        if (d < 110) { const f = (1 - d / 110) * 2.4; ax += dx / d * f; ay += dy / d * f; }
+        VX[i] = (VX[i] + ax) * .86; VY[i] = (VY[i] + ay) * .86;
+        X[i] += VX[i]; Y[i] += VY[i];
+      } else {
+        VX[i] = (VX[i] + gX * .35) * .992; VY[i] = (VY[i] + gY * .35) * .992;
+        const sp = Math.hypot(VX[i], VY[i]), steps = Math.min(6, Math.ceil(sp / C));
+        for (let s = 0; s < steps; s++) {
+          const nx = X[i] + VX[i] / steps, ny = Y[i] + VY[i] / steps;
+          if (!inGrid(nx, ny) || solid[cellAt(nx, ny)] || occ[cellAt(nx, ny)]) {
+            // hit something: come to rest here if there's room, else bounce
+            if (gMag > .05 && settle(i, X[i], Y[i])) break;
+            if (!inGrid(nx, ny) && gMag > .05 && settle(i, Math.max(0, Math.min(W - 1, nx)), Math.max(0, Math.min(H - FLOOR - 1, ny)))) break;
+            VX[i] *= -.35; VY[i] *= -.35; break;
+          }
+          X[i] = nx; Y[i] = ny;
+        }
+        if (MODE[i] === 0) {   // stuck inside a card (it moved onto us): get pushed out
+          if (inGrid(X[i], Y[i]) && solid[cellAt(X[i], Y[i])]) { const b = cards[solidOf[cellAt(X[i], Y[i])]]; if (b) { const dx = X[i] - b.position.x, dy = Y[i] - b.position.y, d = Math.hypot(dx, dy) + .1; X[i] += dx / d * 3; Y[i] += dy / d * 3; } }
+          X[i] = Math.max(-20, Math.min(W + 20, X[i])); Y[i] = Math.max(-H, Math.min(H - FLOOR - 1, Y[i]));
+        }
+      }
+      // colour drifts toward the shape's palette while swarming, toward warm sand when dropped
+      const tr = dropped ? .55 + TR[i] * .45 : TR[i], tg = dropped ? .42 + TG[i] * .4 : TG[i], tb = dropped ? .25 + TB[i] * .35 : TB[i];
+      CR[i] += (tr - CR[i]) * .05; CG[i] += (tg - CG[i]) * .05; CB[i] += (tb - CB[i]) * .05;
+    }
+  }
+
+  /* ---------- GL for the dust ---------- */
+  let gl, buf, prog, U2 = {}, data;
+  function makeGL() {
+    gl = dc.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false });
+    if (!gl) return false;
+    const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, `#version 300 es
+      in vec2 aPos; in vec3 aCol; uniform vec2 uRes; uniform float uSize; out vec3 vCol;
+      void main(){ vec2 c = aPos / uRes * 2. - 1.; gl_Position = vec4(c.x, -c.y, 0, 1); gl_PointSize = uSize; vCol = aCol; }`));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `#version 300 es
+      precision mediump float; in vec3 vCol; out vec4 o;
+      void main(){ float d = length(gl_PointCoord - .5); float a = smoothstep(.5, .1, d); o = vec4(vCol * a, a); }`));
+    gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    const a = gl.getAttribLocation(prog, 'aPos'), c = gl.getAttribLocation(prog, 'aCol');
+    gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(c); gl.vertexAttribPointer(c, 3, gl.FLOAT, false, 20, 8);
+    U2 = { res: gl.getUniformLocation(prog, 'uRes'), size: gl.getUniformLocation(prog, 'uSize') };
+    return true;
+  }
+  let ctx2;
+  function drawDust() {
+    if (gl) {
+      gl.viewport(0, 0, dc.width, dc.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!data || data.length !== N * 5) data = new Float32Array(N * 5);
+      for (let i = 0, j = 0; i < N; i++, j += 5) { data[j] = X[i]; data[j + 1] = Y[i]; data[j + 2] = CR[i]; data[j + 3] = CG[i]; data[j + 4] = CB[i]; }
+      gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+      gl.uniform2f(U2.res, W, H); gl.uniform1f(U2.size, C * 1.5 * dpr);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, N);
+    } else {
+      ctx2.setTransform(dpr, 0, 0, dpr, 0, 0); ctx2.clearRect(0, 0, W, H); ctx2.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < N; i++) { ctx2.fillStyle = `rgb(${CR[i] * 255 | 0},${CG[i] * 255 | 0},${CB[i] * 255 | 0})`; ctx2.fillRect(X[i] - C / 2, Y[i] - C / 2, C, C); }
+    }
+  }
+
+  /* ======================================================================
+     Layout, the info panel, input
+     ====================================================================== */
+  let selected = null;
+  const info = document.getElementById('info');
+  function show(f, b) {
+    selected = b || null;
+    const [r, gg, bb] = hsl(f.hue[0], .95, .66);
+    info.style.setProperty('--acc', `rgb(${r * 255 | 0},${gg * 255 | 0},${bb * 255 | 0})`);
+    document.getElementById('iK').textContent = f.k; document.getElementById('iT').textContent = f.title;
+    document.getElementById('iS').textContent = f.sub; document.getElementById('iB').innerHTML = f.bullets.map((x) => `<li>${x}</li>`).join('');
+    info.scrollTop = 0; info.classList.remove('out');
+    setDropped(false);
+    form(f.shape || ['5 YR', 'FORECAST'], f.hue);
+  }
+  document.getElementById('close').addEventListener('click', () => { info.classList.add('out'); selected = null; });
+
+  function size() {
+    dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cc.width = dc.width = W * dpr; cc.height = dc.height = H * dpr;
+    U = Math.max(.6, Math.min(1.15, Math.min(W / 1366, H / 860) ** .7));
+    if (W < 500) U = Math.min(U, .78);
+    if (walls.length) Composite.remove(engine.world, walls);
+    const t = 400, o = { isStatic: true, friction: .6, collisionFilter: { category: WALL } };
+    walls = [Bodies.rectangle(W / 2, H - FLOOR + t / 2, W + 2 * t, t, o), Bodies.rectangle(W / 2, -t / 2, W + 2 * t, t, o), Bodies.rectangle(-t / 2, H / 2, t, H * 3, o), Bodies.rectangle(W + t / 2, H / 2, t, H * 3, o)];
+    Composite.add(engine.world, walls);
+    if (mouse) mouse.pixelRatio = dpr;
+    stage();
+  }
+  const timers = [];
+  function build() {
+    timers.splice(0).forEach(clearTimeout);
+    cards.splice(0).forEach((b) => Composite.remove(engine.world, b));
+    selected = null;
+    FACTS.forEach((f, i) => timers.push(setTimeout(() => addCard(f, (W > 760 ? W * .08 + (W * .62 - 150 * U) : W * .12 + W * .64) * ((i * .37) % 1) + (W > 760 ? 150 * U : W * .06), -120 * U), 900 + i * 260)));
+    timers.push(setTimeout(() => addBall(W * .5, -100), 900 + FACTS.length * 260));
+    if (N) { grid(); for (let i = 0; i < N; i++) { VX[i] = VY[i] = 0; } }
+    setDropped(false); form(['AARON', 'MORADI'], [36, 330]);
+    if (W > 760) show(FACTS[0]);
+    else info.classList.add('out');
+  }
+
+  var mouse = Mouse.create(cc); mouse.pixelRatio = 1;
+  const mc = MouseConstraint.create(engine, { mouse, constraint: { stiffness: .25, damping: .08, render: { visible: false } } });
+  Composite.add(engine.world, mc);
+  let down = null;
+  cc.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  cc.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 350; down = null;
+    if (moved > 8 || !quick) return;
+    const hit = Query.point(cards, { x: e.clientX, y: e.clientY })[0];
+    if (hit && hit.fact) show(hit.fact, hit);
+    else if (!hit) blast(e.clientX, e.clientY);
+  });
+  addEventListener('pointermove', (e) => {
+    mx = e.clientX; my = e.clientY;
+    const hit = Query.point(cards, { x: mx, y: my })[0];
+    cc.style.cursor = mc.body ? 'grabbing' : hit ? 'pointer' : 'default';
+  });
+  addEventListener('pointerleave', () => { mx = my = -1e5; });
+  cc.addEventListener('pointerup', () => { if (touch) setTimeout(() => { mx = my = -1e5; }, 60); });
+  function blast(x, y) {
+    const R = 240 * U;
+    for (let i = 0; i < N; i++) {
+      const dx = X[i] - x, dy = Y[i] - y, d = Math.hypot(dx, dy) + 1;
+      if (d > R) continue;
+      unsettle(i); const f = 14 * (1 - d / R) * (.5 + Math.random()); VX[i] += dx / d * f; VY[i] += dy / d * f;
+    }
+    cards.forEach((b) => { const dx = b.position.x - x, dy = b.position.y - y, d = Math.hypot(dx, dy) + 1; if (d < R) Body.setVelocity(b, { x: b.velocity.x + dx / d * 12 * (1 - d / R), y: b.velocity.y + dy / d * 12 * (1 - d / R) }); });
+  }
+
+  const btn = (id) => document.getElementById(id);
+  function setDropped(v) {
+    dropped = v;
+    btn('drop').setAttribute('aria-pressed', String(v));
+    btn('drop').textContent = v ? 'Swarm again ✦' : 'Drop the swarm ⬇';
+    if (v) for (let i = 0; i < N; i++) { VX[i] += (Math.random() - .5) * 1.5; VY[i] += Math.random() * .5; }
+  }
+  function setGravity() { if (tilting) return; gX = 0; gY = flipped ? -1 : 1; engine.gravity.x = gX; engine.gravity.y = gY; btn('flip').setAttribute('aria-pressed', String(flipped)); }
+  btn('drop').addEventListener('click', () => setDropped(!dropped));
+  btn('flip').addEventListener('click', () => { flipped = !flipped; setGravity(); if (!dropped) setDropped(true); });
+  btn('reset').addEventListener('click', () => { flipped = false; setGravity(); build(); });
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('a, button') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.key === ' ') { e.preventDefault(); setDropped(!dropped); }
+    if (e.key === 'Escape') { info.classList.add('out'); selected = null; }
+  });
+  if (touch && 'DeviceOrientationEvent' in window) {
+    btn('tilt').hidden = false;
+    btn('tilt').addEventListener('click', async () => {
+      if (tilting) { tilting = false; btn('tilt').setAttribute('aria-pressed', 'false'); setGravity(); return; }
+      try { if (typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch { return; }
+      tilting = true; btn('tilt').setAttribute('aria-pressed', 'true'); if (!dropped) setDropped(true);
+    });
+    addEventListener('deviceorientation', (e) => {
+      if (!tilting || e.beta == null) return;
+      gX = Math.max(-1, Math.min(1, e.gamma / 40)); gY = Math.max(-1, Math.min(1, (e.beta - 25) / 40));
+      if (Math.hypot(gX, gY) < .12) { gX = 0; gY = .12; }
+      engine.gravity.x = gX; engine.gravity.y = gY;
+    });
+  }
+
+  /* ---------- loop ---------- */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(1000 / 30, now - last); last = now;
+    Engine.update(engine, dt);
+    cards.forEach((b) => {
+      if (b.entering && b.bounds.min.y > 2 && b.bounds.max.y < H - FLOOR - 2 && b.bounds.min.x > 2 && b.bounds.max.x < W - 2) { b.entering = false; b.collisionFilter.mask = 0xFFFFFFFF; }
+      if (b.position.y > H + 600 || b.position.y < -900 || b.position.x < -600 || b.position.x > W + 600) { Body.setPosition(b, { x: W / 2, y: H * .3 }); Body.setVelocity(b, { x: 0, y: 0 }); }
+    });
+    step();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#07060c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(0, H - FLOOR, W, 1);
+    cards.forEach(drawCard);
+    drawDust();
+    requestAnimationFrame(frame);
+  }
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const ow = W, oh = H; size(); if (Math.abs(W - ow) > 120 || Math.abs(H - oh) > 200) { alloc(); grid(); build(); } else { grid(); form(selected && selected.fact ? (selected.fact.shape || ['5 YR', 'FORECAST']) : ['AARON', 'MORADI'], shapeHue); } }, 200); });
+
+  try { if (!makeGL()) throw 0; } catch { gl = null; ctx2 = dc.getContext('2d'); }
+  size(); alloc(); grid();
+  setGravity();
+  document.fonts.load('900 40px Overpass').finally(() => { build(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>
