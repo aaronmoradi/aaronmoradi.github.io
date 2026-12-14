@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Swarm · Aaron Moradi</title>
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=2" />
+<link rel="stylesheet" href="/lab/lab.css" />
+<style>
+  @font-face { font-family: "Overpass"; src: url("/departures/fonts/overpass.woff2") format("woff2-variations"); font-weight: 100 900; unicode-range: U+0000-00B6, U+00B8-FFFF; }
+  @font-face { font-family: "Overpass Mono"; src: url("/departures/fonts/overpass-mono-600.woff2") format("woff2"); }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #f2f0ff; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .cap { position: fixed; left: 0; right: 0; bottom: 92px; text-align: center; pointer-events: none; transition: opacity .5s, transform .5s; }
+  .cap.out { opacity: 0; transform: translateY(10px); }
+  .cap small { display: block; font: 600 11px "Overpass Mono", monospace; letter-spacing: .3em; text-transform: uppercase; color: rgba(255, 255, 255, .5); margin-bottom: 8px; }
+  .cap span { font: 500 clamp(16px, 2vw, 22px)/1.35 "Overpass", sans-serif; color: rgba(242, 240, 255, .9); }
+  .cap a { pointer-events: auto; color: #fff; }
+  .top { position: fixed; top: 18px; left: 20px; right: 20px; display: flex; justify-content: space-between; font: 600 11px "Overpass Mono", monospace; letter-spacing: .2em; text-transform: uppercase; color: rgba(255, 255, 255, .45); pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Thousands of particles that swarm into words and shapes about Aaron Moradi"></canvas>
+<div class="top"><span>Swarm · <span id="n">1</span>/6</span><span>Scroll · click to scatter · move to disturb</span></div>
+<div class="cap" id="cap"><small id="capK"></small><span id="capT"></span></div>
+<nav class="lab-switch" aria-label="Prototypes"><a href="/lab/flapwall/">A · Flap Wall</a><a href="/lab/redeye/">B · Red-eye</a><a href="/lab/swarm/" aria-current="page">C · Swarm</a><a href="/lab/darkroom/">D · Darkroom</a></nav>
+<script>
+(() => {
+  'use strict';
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, dpr, N, P = [];
+
+  // each shape draws itself into a 2D context of the screen's size; its lit pixels become targets
+  const SHAPES = [
+    { k: 'Hello', t: 'Assistant Chief of Staff at XYZ. Born and raised in Los Angeles.', hue: [36, 330],
+      draw: (g) => text(g, ['AARON', 'MORADI'], .8) },
+    { k: 'The route', t: 'LAX ⇄ SYR · 2,332 miles, there and back.', hue: [200, 260],
+      draw: (g) => { plane(g, W / 2, H * .38, Math.min(W, H) * .3); text(g, ['LAX — SYR'], .24, H * .72); } },
+    { k: 'Syracuse', t: "B.S. Computer Science, cum laude · minor in Engineering & Computer Science Management.", hue: [18, 32],
+      draw: (g) => text(g, ["SYR '25"], .9) },
+    { k: 'Courtside', t: 'Basketball, playing and watching. Purple and gold forever.', hue: [270, 45],
+      draw: (g) => ball(g, W / 2, H * .45, Math.min(W, H) * .3) },
+    { k: 'Now', t: 'Santa Monica, since October 2025.', hue: [140, 200],
+      draw: (g) => text(g, ['XYZ'], .9) },
+    { k: 'Say hi', t: '<a href="/#pass">Send a boarding pass</a> · <a href="/resume/">Résumé</a> · <a href="/">Main site</a>', hue: [300, 40],
+      draw: (g) => text(g, ['SAY HI'], .9) },
+  ];
+
+  function text(g, lines, scale, cy) {
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    let size = Math.min(H * .34 * scale * (lines.length > 1 ? .78 : 1), 400);
+    g.font = `900 ${size}px Overpass, sans-serif`;
+    const widest = Math.max(...lines.map((l) => g.measureText(l).width));
+    if (widest > W * .86) { size *= (W * .86) / widest; g.font = `900 ${size}px Overpass, sans-serif`; }
+    const mid = cy ?? H * .44;
+    lines.forEach((l, i) => g.fillText(l, W / 2, mid + (i - (lines.length - 1) / 2) * size * .95));
+  }
+  function plane(g, x, y, s) {
+    g.save(); g.translate(x, y); g.rotate(-.35); g.scale(s / 22, s / 22);
+    g.beginPath(); g.moveTo(22, 0); g.lineTo(14, -3); g.lineTo(3, -3); g.lineTo(-6, -19); g.lineTo(-11, -19); g.lineTo(-5, -3);
+    g.lineTo(-15, -3); g.lineTo(-19, -9); g.lineTo(-22, -9); g.lineTo(-20, 0); g.lineTo(-22, 9); g.lineTo(-19, 9); g.lineTo(-15, 3);
+    g.lineTo(-5, 3); g.lineTo(-11, 19); g.lineTo(-6, 19); g.lineTo(3, 3); g.lineTo(14, 3); g.closePath(); g.fill(); g.restore();
+  }
+  function ball(g, x, y, r) {
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = 'destination-out'; g.lineWidth = r * .07;
+    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke();
+    g.beginPath(); g.arc(x - r * 1.25, y, r * .95, -.85, .85); g.stroke();
+    g.beginPath(); g.arc(x + r * 1.25, y, r * .95, Math.PI - .85, Math.PI + .85); g.stroke();
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  function targets(shape) {
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const g = off.getContext('2d'); g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+    shape.draw(g);
+    const d = g.getImageData(0, 0, W, H).data, pts = [], step = Math.max(2, Math.round(Math.sqrt((W * H) / 90000)));
+    for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) if (d[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
+    return pts;
+  }
+
+  function layout() {
+    dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    N = reduce ? 1500 : W < 700 ? 2600 : 5200;
+    while (P.length < N) P.push({ x: Math.random() * W, y: Math.random() * H, vx: 0, vy: 0, tx: W / 2, ty: H / 2, h: 0, s: 1 + Math.random() * 1.4, j: Math.random() });
+    P.length = N;
+    go(cur, true);
+  }
+
+  let cur = 0, mx = -1e4, my = -1e4;
+  function go(i, quiet) {
+    cur = (i + SHAPES.length) % SHAPES.length;
+    const sh = SHAPES[cur], pts = targets(sh);
+    // shuffle targets so particles travel across the screen instead of sliding sideways
+    for (const p of P) {
+      const t = pts[(Math.random() * pts.length) | 0] || [W / 2, H / 2];
+      p.tx = t[0] + (Math.random() - .5) * 1.5; p.ty = t[1] + (Math.random() - .5) * 1.5;
+      const dh = ((sh.hue[1] - sh.hue[0] + 540) % 360) - 180;   // blend the short way round the colour wheel
+      p.h = sh.hue[0] + dh * (t[0] / W);
+    }
+    document.getElementById('n').textContent = cur + 1;
+    const cap = document.getElementById('cap');
+    cap.classList.add('out');
+    setTimeout(() => { document.getElementById('capK').textContent = sh.k; document.getElementById('capT').innerHTML = sh.t; cap.classList.remove('out'); }, quiet ? 0 : 350);
+  }
+  function scatter(x, y, power) {
+    for (const p of P) {
+      const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) + 1;
+      p.vx += (dx / d) * power * (0.4 + Math.random()); p.vy += (dy / d) * power * (0.4 + Math.random());
+    }
+  }
+
+  function frame() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(0, 0, W, H);      // short motion trails
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of P) {
+      // spring toward the target, swerve around the pointer
+      let ax = (p.tx - p.x) * (.018 + p.j * .02), ay = (p.ty - p.y) * (.018 + p.j * .02);
+      const dx = p.x - mx, dy = p.y - my, d2 = dx * dx + dy * dy;
+      if (d2 < 120 * 120) { const f = (1 - Math.sqrt(d2) / 120) * 2.2; ax += (dx / Math.sqrt(d2 + 1)) * f; ay += (dy / Math.sqrt(d2 + 1)) * f; }
+      p.vx = (p.vx + ax) * .86; p.vy = (p.vy + ay) * .86;
+      p.x += p.vx; p.y += p.vy;
+      const sp = Math.min(1, Math.hypot(p.vx, p.vy) / 12);
+      ctx.fillStyle = `hsla(${p.h},${90 - sp * 30}%,${60 + sp * 25}%,.85)`;
+      ctx.fillRect(p.x, p.y, p.s, p.s);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; });
+  addEventListener('pointerleave', () => { mx = my = -1e4; });
+  cv.addEventListener('pointerdown', (e) => { scatter(e.clientX, e.clientY, 26); setTimeout(() => go(cur + 1), 260); });
+  let wheelLock = 0;
+  addEventListener('wheel', (e) => {
+    const now = performance.now(); if (now - wheelLock < 900 || Math.abs(e.deltaY) < 8) return;
+    wheelLock = now; scatter(W / 2, H / 2, 10); go(cur + (e.deltaY > 0 ? 1 : -1));
+  }, { passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); scatter(W / 2, H / 2, 10); go(cur + 1); } if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { scatter(W / 2, H / 2, 10); go(cur - 1); } });
+  let ty0 = null;
+  addEventListener('touchstart', (e) => { ty0 = e.touches[0].clientY; }, { passive: true });
+  addEventListener('touchend', (e) => { if (ty0 === null) return; const dy = ty0 - e.changedTouches[0].clientY; if (Math.abs(dy) > 40) { scatter(W / 2, H / 2, 10); go(cur + (dy > 0 ? 1 : -1)); } ty0 = null; });
+  addEventListener('resize', () => { clearTimeout(layout.t); layout.t = setTimeout(layout, 150); });
+
+  document.fonts.load('900 40px Overpass').then(() => { layout(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>
