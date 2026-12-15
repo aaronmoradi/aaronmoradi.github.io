@@ -5,4 +5,4 @@
 .lab-switch a { padding: 9px 12px 8px; border-radius: 999px; color: #cfd2d8; text-decoration: none; white-space: nowrap; }
 .lab-switch a:hover { color: #fff; background: rgba(255, 255, 255, .08); }
 .lab-switch a[aria-current] { background: #fff; color: #111; }
-@media (max-width: 520px) { .lab-switch { max-width: calc(100% - 16px); font-size: 9.5px; letter-spacing: .02em; } .lab-switch a { padding: 8px 8px 7px; } }
+@media (max-width: 560px) { .lab-switch { max-width: calc(100% - 12px); overflow-x: auto; scrollbar-width: none; font-size: 9px; letter-spacing: 0; } .lab-switch a { padding: 8px 6px 7px; } }
