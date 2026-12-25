@@ -17,6 +17,13 @@
     .rs-bar .act { display: flex; gap: 8px; }
     .rs-bar .act a, .rs-bar .act button { border: 1px solid #2c3036; padding: 8px 12px 6px; background: none; color: var(--glyph); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
     .rs-bar .act a:hover, .rs-bar .act button:hover { background: var(--glyph); color: #0b0c0e; }
+    .ci { white-space: nowrap; }
+    @media (max-width: 700px) {
+      /* on a phone you're already on the site: no link back to it, buttons share the bar */
+      .rs-bar .home, .ci.self, .ci-sep:has(+ .ci.self) { display: none; }
+      .rs-bar { justify-content: flex-end; }
+      .rs-bar .act { flex: 1; } .rs-bar .act > * { flex: 1; text-align: center; }
+    }
     @media print { .rs-bar { display: none !important; } body { background: #fff !important; } @page { margin: 14mm; } }
     
     .rl-head { display: flex; align-items: center; gap: 20px; margin-bottom: 30px; }
@@ -54,10 +61,10 @@
   </style>
 </head>
 <body class="rs rs-route">
-  <div class="rs-bar"><a href="/">← aaronmoradi.com</a><span class="act"><button type="button" onclick="print()">Print</button><a href="/assets/AaronMoradiResume.pdf" target="_blank" rel="noopener">Download PDF</a></span></div>
+  <div class="rs-bar"><a class="home" href="/">← aaronmoradi.com</a><span class="act"><button type="button" onclick="print()">Print</button><a href="/assets/AaronMoradiResume.pdf" target="_blank" rel="noopener">Download PDF</a></span></div>
 
   <main class="zone" style="padding-top:34px"><div class="wrap rl">
-    <header class="rl-head"><span class="rl-bullet">AM</span><div><h1>Aaron Moradi</h1><p><a href="mailto:aaronmoradi2@gmail.com">aaronmoradi2@gmail.com</a> · Los Angeles, CA · <a href="https://www.linkedin.com/in/aaronmoradi/" target="_blank" rel="noopener">linkedin.com/in/aaronmoradi</a> · <a href="/">aaronmoradi.com</a></p></div></header>
+    <header class="rl-head"><span class="rl-bullet">AM</span><div><h1>Aaron Moradi</h1><p><span class="ci"><a href="mailto:aaronmoradi2@gmail.com">aaronmoradi2@gmail.com</a></span><span class="ci-sep"> · </span><span class="ci">Los Angeles, CA</span><span class="ci-sep"> · </span><span class="ci"><a href="https://www.linkedin.com/in/aaronmoradi/" target="_blank" rel="noopener">linkedin.com/in/aaronmoradi</a></span><span class="ci-sep"> · </span><span class="ci self"><a href="/">aaronmoradi.com</a></span></p></div></header>
     <div class="rl-grid">
       <section><h2>The line so far</h2><div class="rl-line">
       <article class="rl-stop now" style="--c:#e3131b"><span class="dot"></span>
