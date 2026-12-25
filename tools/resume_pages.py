@@ -2,7 +2,7 @@
 """Build the résumé page (/resume/) from one set of data, in the "route line" design.
 Content follows assets/AaronMoradiResume.pdf, minus the phone number (this repo is public).
 Run from the repo root: python3 tools/resume_pages.py
-assets/AaronMoradiResume.pdf is this page printed to PDF (Chromium, Letter, print stylesheet), so the two stay in step."""
+assets/AaronMoradiResume.pdf is Aaron's own original résumé file; this script never writes it."""
 import os
 from html import escape as e
 
@@ -61,7 +61,11 @@ PDF = "/assets/AaronMoradiResume.pdf"
 
 
 def contact_html(sep=" · "):
-    return sep.join(f'<a href="{u}"{" target=\"_blank\" rel=\"noopener\"" if u and u.startswith("http") else ""}>{e(t)}</a>' if u else e(t) for t, u in R["contact"])
+    def item(t, u):
+        inner = f'<a href="{u}"{" target=\"_blank\" rel=\"noopener\"" if u.startswith("http") else ""}>{e(t)}</a>' if u else e(t)
+        return f'<span class="ci{" self" if u == "/" else ""}">{inner}</span>'
+    # each item stays on one line ("Los Angeles, CA" never breaks), and the separator travels with the item after it
+    return "".join(item(t, u) if i == 0 else f'<span class="ci-sep">{e(sep)}</span>' + item(t, u) for i, (t, u) in enumerate(R["contact"]))
 
 
 HEAD = """<!doctype html>
@@ -83,12 +87,19 @@ HEAD = """<!doctype html>
     .rs-bar .act { display: flex; gap: 8px; }
     .rs-bar .act a, .rs-bar .act button { border: 1px solid #2c3036; padding: 8px 12px 6px; background: none; color: var(--glyph); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
     .rs-bar .act a:hover, .rs-bar .act button:hover { background: var(--glyph); color: #0b0c0e; }
+    .ci { white-space: nowrap; }
+    @media (max-width: 700px) {
+      /* on a phone you're already on the site: no link back to it, buttons share the bar */
+      .rs-bar .home, .ci.self, .ci-sep:has(+ .ci.self) { display: none; }
+      .rs-bar { justify-content: flex-end; }
+      .rs-bar .act { flex: 1; } .rs-bar .act > * { flex: 1; text-align: center; }
+    }
     @media print { .rs-bar { display: none !important; } body { background: #fff !important; } @page { margin: 14mm; } }
     {style}
   </style>
 </head>
 <body class="rs {cls}">
-  <div class="rs-bar"><a href="/">← aaronmoradi.com</a><span class="act"><button type="button" onclick="print()">Print</button><a href="{pdf}" target="_blank" rel="noopener">Download PDF</a></span></div>
+  <div class="rs-bar"><a class="home" href="/">← aaronmoradi.com</a><span class="act"><button type="button" onclick="print()">Print</button><a href="{pdf}" target="_blank" rel="noopener">Download PDF</a></span></div>
 """
 FOOT = """
   <script src="/departures/flap.js"></script>
